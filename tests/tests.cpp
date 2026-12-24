@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <mfapi.h>
 #include <mferror.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
 #include <strmif.h>
 
 using namespace nabbed;
@@ -80,6 +82,15 @@ static void cardlike ()
 	Stage s; if (!s.start (640, 360)) return; IMFActivate** a = nullptr; UINT32 n = 0; const MFT_REGISTER_TYPE_INFO o {MFMediaType_Video, MFVideoFormat_H264}; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SYNCMFT, nullptr, &o, &a, &n)) || !n) return; Com<IMFTransform> t; a[0]->ActivateObject (__uuidof (IMFTransform), t.out ()); if (!t) return; Com<IMFTransform> c; c.p = new Cardlike (t.p); auto e = Pack::with (s.dev.p, {640, 360, 30, 4000000}, c.p); IS (e != nullptr); if (!e) return; std::vector<Packet> v;
 	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); IS (e->give (p.p, i)); for (auto& x : e->take ()) v.push_back (x); } for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out, the first at %lld%s. %s\n", v.size (), v.empty () ? -1LL : (long long)v[0].at, !v.empty () && v[0].key ? ", complete" : "", utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
 }
+// Five sounds, each a note of its own: does each come back in its own place?
+static int noteOf (const std::vector<int16_t>& q) { int n = 0; for (size_t i = 1; i < q.size () / 2; i++) n += (q[i * 2] >= 0) != (q[i * 2 - 2] >= 0); return q.empty () ? 0 : (int)std::lround (n * 24000.0 / ((double)q.size () / 2)); }
+static void five (const Shape& like, const std::vector<Packet>& pictures)
+{
+	Shape z = like; z.sounds = {"Everything", "Desktop", "Voice chat", "Mic", "Music"}; const fs::path f = dir / L"five.mp4"; Mp4 m; IS (m.open (_wfopen (f.c_str (), L"wb"), z)); for (auto p : pictures) { p.at -= 900000; m.add (p); }
+	for (int k = 0; k < 5; k++) { const auto o = Voice::make (); int64_t at = 0; for (int b = 0; b < 141; b++) { int16_t d[2048]; for (int i = 0; i < 1024; i++) d[i * 2] = d[i * 2 + 1] = (int16_t)(9000 * std::sin ((b * 1024 + i) * 6.283185307 * 300 * (k + 1) / 48000)); for (auto& x : o->give (d, 1024)) { m.add ({std::make_shared<Bytes> (std::move (x)), k + 1, at, true}); at += 1024; } } } IS (m.finish ());
+	for (int k = 0; k < 5; k++) { const int n = noteOf (soundOf (f, k, 0.5, 2.5)); printf ("track %d: %d, should be %d\n", k, n, 300 * (k + 1)); IS (std::abs (n - 300 * (k + 1)) < 12); }
+	Com<IMFSourceReader> r; Com<IMFMediaSource> src; Com<IMFPresentationDescriptor> pd; if (SUCCEEDED (MFCreateSourceReaderFromURL (f.c_str (), nullptr, r.put ())) && SUCCEEDED (r->GetServiceForStream ((DWORD)MF_SOURCE_READER_MEDIASOURCE, GUID_NULL, __uuidof (IMFMediaSource), src.out ())) && SUCCEEDED (src->CreatePresentationDescriptor (pd.put ()))) { DWORD n = 0; pd->GetStreamDescriptorCount (&n); for (DWORD i = 0; i < n; i++) { BOOL on = FALSE; Com<IMFStreamDescriptor> sd; DWORD id = 0; pd->GetStreamDescriptorByIndex (i, &on, sd.put ()); sd->GetStreamIdentifier (&id); printf ("place %lu is number %lu, %s\n", i, id, on ? "on" : "off"); } }
+}
 static bool packing ()
 {
 	Stage s; if (!s.start (640, 360)) { printf ("no graphics at all\n"); IS (false); return false; } printf ("graphics: %s\n", s.warp ? "by the processor" : "a card"); auto e = Pack::make (s.dev.p, {640, 360, 30, 4000000}); if (!e) { printf ("this Windows can't make videos: the rest is left out\n"); return false; } printf ("packed by: %s%s\n", utf8 (e->name).c_str (), e->card ? " (card)" : "");
@@ -87,7 +98,7 @@ static bool packing ()
 	IS (v.size () >= 80); IS (!v.empty () && v[0].key && v[0].at == 900000); int keys = 0; for (const auto& p : v) keys += p.key; IS (keys >= 3 && keys < 20); IS (e->sps.size () > 4 && e->pps.size () > 2); IS (!e->broken ()); if (v.empty ()) return false;
 	for (int k = 0; k < 2; k++) { auto o = Voice::make (); IS (o != nullptr); if (!o) return false; int64_t at = 0; for (int b = 0; b < 141; b++) { int16_t d[2048]; for (int i = 0; i < 1024; i++) { const int n = b * 1024 + i; const bool on = n >= 48000 * (1 + k) && n < 48000 * (1 + k) + 9600; d[i * 2] = d[i * 2 + 1] = (int16_t)(on ? 16000 * std::sin (n * 0.13) : 0); } for (auto& x : o->give (d, 1024)) { a[k].push_back ({std::make_shared<Bytes> (std::move (x)), k + 1, at, true}); at += 1024; } } }
 	Shape z; z.w = 640; z.h = 360; z.fps = 30; z.sps = e->sps; z.pps = e->pps; z.sounds = {"Everything", "Game", "Mic"}; const fs::path f = dir / L"made.mp4"; Mp4 m; IS (m.open (_wfopen (f.c_str (), L"wb"), z)); for (auto p : v) { p.at -= 900000; IS (m.add (p)); } for (int k = 0; k < 2; k++) for (const auto& p : a[k]) if (p.at >= 0) { m.add (p); if (!k) { auto q = p; q.track = 3; m.add (q); } } IS (m.finish ());
-	const auto c = clipInfo (f); printf ("made: %d x %d, %d fps, %d sounds, %.2f s\n", c.w, c.h, c.fps, c.sounds, c.length); IS (c.w == 640 && c.h == 360 && c.fps == 30 && c.sounds == 3 && std::abs (c.length - 3) < 0.25);
+	five (z, v); const auto c = clipInfo (f); printf ("made: %d x %d, %d fps, %d sounds, %.2f s\n", c.w, c.h, c.fps, c.sounds, c.length); IS (c.w == 640 && c.h == 360 && c.fps == 30 && c.sounds == 3 && std::abs (c.length - 3) < 0.25);
 	const Image i = frameAt (f, 1); const int x = whiteAt (i, 130); printf ("the square at 1 s: %d\n", x); IS (i.w == 640 && std::abs (x - 120) <= 4); IS (i && near_ (i.at (500, 300), 0x606060, 5)); IS (i && near_ (i.at (70, 230), 0xE02010, 12));
 	for (int k = 0; k < 2; k++) { const auto q = soundOf (f, k, 0, 2.9); int at = -1; for (size_t n = 0; n < q.size () / 2; n++) if (std::abs ((int)q[n * 2]) > 5000) { at = (int)n; break; } printf ("sound %d starts %.1f ms from where it should\n", k, (at - 48000 * (1 + k)) / 48.0); IS (std::abs (at - 48000 * (1 + k)) < 400); }
 	const auto loudest = [] (const std::vector<int16_t>& q) { int t = 0; for (const auto n : q) t = std::max (t, std::abs ((int)n)); return t; };
