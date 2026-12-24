@@ -6,6 +6,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <thread>
 
@@ -15,7 +16,13 @@ static constexpr int64_t SECOND = 10000000;
 
 // ---------- Reading ----------
 static Com<IMFSourceReader> reader (const fs::path& p) { Com<IMFSourceReader> r; if (startMedia ()) if (FAILED (MFCreateSourceReaderFromURL (p.c_str (), nullptr, r.put ()))) r = {}; return r; }
-static std::vector<DWORD> streams (IMFSourceReader* r, const GUID& major) { std::vector<DWORD> v; Com<IMFMediaType> t; for (DWORD i = 0; SUCCEEDED (r->GetNativeMediaType (i, 0, t.put ())); i++) { GUID g {}; t->GetGUID (MF_MT_MAJOR_TYPE, &g); if (g == major) v.push_back (i); } return v; }
+static std::vector<DWORD> streams (IMFSourceReader* r, const GUID& major)
+{
+	std::vector<DWORD> v; Com<IMFMediaType> t; for (DWORD i = 0; SUCCEEDED (r->GetNativeMediaType (i, 0, t.put ())); i++) { GUID g {}; t->GetGUID (MF_MT_MAJOR_TYPE, &g); if (g == major) v.push_back (i); } if (v.size () < 2 || major != MFMediaType_Audio) return v;
+	// Windows gives the sounds of an .mp4 last one first. The first one in the file, with everything in it, is the only one that's switched on, and that tells which way round they are
+	Com<IMFMediaSource> s; Com<IMFPresentationDescriptor> d; if (FAILED (r->GetServiceForStream ((DWORD)MF_SOURCE_READER_MEDIASOURCE, GUID_NULL, __uuidof (IMFMediaSource), s.out ())) || FAILED (s->CreatePresentationDescriptor (d.put ()))) return v;
+	const auto on = [&] (DWORD i) { BOOL yes = FALSE; Com<IMFStreamDescriptor> q; return SUCCEEDED (d->GetStreamDescriptorByIndex (i, &yes, q.put ())) && yes; }; if (on (v.back ()) && !on (v.front ())) std::reverse (v.begin (), v.end ()); return v;
+}
 static void goTo (IMFSourceReader* r, double t) { PROPVARIANT q; PropVariantInit (&q); q.vt = VT_I8; q.hVal.QuadPart = (int64_t)(std::max (0.0, t) * SECOND); r->SetCurrentPosition (GUID_NULL, q); }
 ClipInfo clipInfo (const fs::path& p)
 {

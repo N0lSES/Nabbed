@@ -4,8 +4,6 @@
 #include <cstdio>
 #include <mfapi.h>
 #include <mferror.h>
-#include <mfidl.h>
-#include <mfreadwrite.h>
 #include <strmif.h>
 
 using namespace nabbed;
@@ -89,7 +87,9 @@ static void five (const Shape& like, const std::vector<Packet>& pictures)
 	Shape z = like; z.sounds = {"Everything", "Desktop", "Voice chat", "Mic", "Music"}; const fs::path f = dir / L"five.mp4"; Mp4 m; IS (m.open (_wfopen (f.c_str (), L"wb"), z)); for (auto p : pictures) { p.at -= 900000; m.add (p); }
 	for (int k = 0; k < 5; k++) { const auto o = Voice::make (); int64_t at = 0; for (int b = 0; b < 141; b++) { int16_t d[2048]; for (int i = 0; i < 1024; i++) d[i * 2] = d[i * 2 + 1] = (int16_t)(9000 * std::sin ((b * 1024 + i) * 6.283185307 * 300 * (k + 1) / 48000)); for (auto& x : o->give (d, 1024)) { m.add ({std::make_shared<Bytes> (std::move (x)), k + 1, at, true}); at += 1024; } } } IS (m.finish ());
 	for (int k = 0; k < 5; k++) { const int n = noteOf (soundOf (f, k, 0.5, 2.5)); printf ("track %d: %d, should be %d\n", k, n, 300 * (k + 1)); IS (std::abs (n - 300 * (k + 1)) < 12); }
-	Com<IMFSourceReader> r; Com<IMFMediaSource> src; Com<IMFPresentationDescriptor> pd; if (SUCCEEDED (MFCreateSourceReaderFromURL (f.c_str (), nullptr, r.put ())) && SUCCEEDED (r->GetServiceForStream ((DWORD)MF_SOURCE_READER_MEDIASOURCE, GUID_NULL, __uuidof (IMFMediaSource), src.out ())) && SUCCEEDED (src->CreatePresentationDescriptor (pd.put ()))) { DWORD n = 0; pd->GetStreamDescriptorCount (&n); for (DWORD i = 0; i < n; i++) { BOOL on = FALSE; Com<IMFStreamDescriptor> sd; DWORD id = 0; pd->GetStreamDescriptorByIndex (i, &on, sd.put ()); sd->GetStreamIdentifier (&id); printf ("place %lu is number %lu, %s\n", i, id, on ? "on" : "off"); } }
+	std::atomic<float> part {0}; std::atomic<bool> stop {false}; std::wstring why; const auto heard = [&] (std::vector<float> loud, const wchar_t* n) { Make k; k.parts = {{f, 0.4, 2.6}}; k.to = dir / n; k.loud = std::move (loud); return make (k, part, stop, why) ? noteOf (soundOf (k.to, 0, 0.3, 1.8)) : -1; };
+	const int all = heard ({1, 1, 1, 1}, L"five-all.mp4"), mic = heard ({0, 0, 1, 0}, L"five-mic.mp4"), chat = heard ({0, 1, 0, 0}, L"five-chat.mp4"); printf ("trimmed: %d for everything, %d for the mic, %d for the chat\n", all, mic, chat); IS (std::abs (all - 300) < 12 && std::abs (mic - 1200) < 12 && std::abs (chat - 900) < 12);
+	IS (splitSound (f, dir / L"five", stop)); for (int k = 1; k < 5; k++) { const auto d = readFile (dir / L"five" / (std::to_wstring (k) + L".wav")); std::vector<int16_t> q (96000 * 2); if (d.size () > 44 + 48000 + q.size () * 2) memcpy (q.data (), d.data () + 44 + 48000, q.size () * 2); IS (std::abs (noteOf (q) - 300 * (k + 1)) < 12); } // (what the sliders play)
 }
 static bool packing ()
 {
