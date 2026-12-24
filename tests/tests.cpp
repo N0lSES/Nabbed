@@ -2,6 +2,8 @@
 #include "image.h"
 #include "store.h"
 #include <cstdio>
+#include <mfapi.h>
+#include <mferror.h>
 
 using namespace nabbed;
 static int bad = 0, count = 0;
@@ -49,6 +51,34 @@ static Com<ID3D11Texture2D> painted (Stage& s, int k) // a white square on grey 
 }
 static int whiteAt (const Image& i, int y) { for (int x = 0; x < i.w; x++) if ((i.at (x, y) & 255) > 200) return x; return -1; }
 static bool near_ (uint32_t p, uint32_t q, int by) { for (int k = 0; k < 24; k += 8) if (std::abs ((int)((p >> k) & 255) - (int)((q >> k) & 255)) > by) return false; return true; }
+// A graphics card's encoder, or something that behaves like one: Windows' own, behind the way cards answer. It only takes and
+// gives when it has said so, and the first thing it says is that its format has changed.
+struct Cardlike final : IMFTransform, IMFMediaEventGenerator
+{
+	std::atomic<ULONG> refs {1}; Com<IMFTransform> in; Com<IMFMediaEventQueue> q; Com<IMFAttributes> at; int may = 0, has = 0; bool told = false; std::deque<Com<IMFSample>> ready; DWORD size = 0;
+	explicit Cardlike (IMFTransform* t) { t->AddRef (); in.p = t; MFCreateEventQueue (q.put ()); MFCreateAttributes (at.put (), 4); at->SetUINT32 (MF_TRANSFORM_ASYNC, TRUE); } ~Cardlike () { q->Shutdown (); }
+	void say (MediaEventType k) { q->QueueEventParamVar (k, GUID_NULL, S_OK, nullptr); (k == METransformNeedInput ? may : has)++; }
+	HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** o) override { if (id == __uuidof (IUnknown) || id == __uuidof (IMFTransform)) *o = (IMFTransform*)this; else if (id == __uuidof (IMFMediaEventGenerator)) *o = (IMFMediaEventGenerator*)this; else { *o = nullptr; return E_NOINTERFACE; } AddRef (); return S_OK; }
+	ULONG STDMETHODCALLTYPE AddRef () override { return ++refs; } ULONG STDMETHODCALLTYPE Release () override { const ULONG n = --refs; if (!n) delete this; return n; }
+	HRESULT STDMETHODCALLTYPE GetEvent (DWORD f, IMFMediaEvent** e) override { return q->GetEvent (f, e); } HRESULT STDMETHODCALLTYPE BeginGetEvent (IMFAsyncCallback* c, IUnknown* s) override { return q->BeginGetEvent (c, s); } HRESULT STDMETHODCALLTYPE EndGetEvent (IMFAsyncResult* r, IMFMediaEvent** e) override { return q->EndGetEvent (r, e); } HRESULT STDMETHODCALLTYPE QueueEvent (MediaEventType t, REFGUID g, HRESULT h, const PROPVARIANT* v) override { return q->QueueEventParamVar (t, g, h, v); }
+	HRESULT STDMETHODCALLTYPE GetStreamLimits (DWORD* a, DWORD* b, DWORD* c, DWORD* d) override { return in->GetStreamLimits (a, b, c, d); } HRESULT STDMETHODCALLTYPE GetStreamCount (DWORD* a, DWORD* b) override { return in->GetStreamCount (a, b); } HRESULT STDMETHODCALLTYPE GetStreamIDs (DWORD a, DWORD* b, DWORD c, DWORD* d) override { return in->GetStreamIDs (a, b, c, d); } HRESULT STDMETHODCALLTYPE GetInputStreamInfo (DWORD a, MFT_INPUT_STREAM_INFO* b) override { return in->GetInputStreamInfo (a, b); }
+	HRESULT STDMETHODCALLTYPE GetOutputStreamInfo (DWORD a, MFT_OUTPUT_STREAM_INFO* b) override { const HRESULT h = in->GetOutputStreamInfo (a, b); size = b->cbSize; b->dwFlags |= MFT_OUTPUT_STREAM_PROVIDES_SAMPLES; return h; }
+	HRESULT STDMETHODCALLTYPE GetAttributes (IMFAttributes** a) override { at->AddRef (); *a = at.p; return S_OK; } HRESULT STDMETHODCALLTYPE GetInputStreamAttributes (DWORD, IMFAttributes**) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE GetOutputStreamAttributes (DWORD, IMFAttributes**) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE DeleteInputStream (DWORD) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE AddInputStreams (DWORD, DWORD*) override { return E_NOTIMPL; }
+	HRESULT STDMETHODCALLTYPE GetInputAvailableType (DWORD a, DWORD b, IMFMediaType** c) override { return in->GetInputAvailableType (a, b, c); } HRESULT STDMETHODCALLTYPE GetOutputAvailableType (DWORD a, DWORD b, IMFMediaType** c) override { return b ? MF_E_NO_MORE_TYPES : in->GetOutputCurrentType (a, c); } HRESULT STDMETHODCALLTYPE SetInputType (DWORD a, IMFMediaType* b, DWORD c) override { return in->SetInputType (a, b, c); } HRESULT STDMETHODCALLTYPE SetOutputType (DWORD a, IMFMediaType* b, DWORD c) override { return told ? S_OK : in->SetOutputType (a, b, c); }
+	HRESULT STDMETHODCALLTYPE GetInputCurrentType (DWORD a, IMFMediaType** b) override { return in->GetInputCurrentType (a, b); } HRESULT STDMETHODCALLTYPE GetOutputCurrentType (DWORD a, IMFMediaType** b) override { return in->GetOutputCurrentType (a, b); } HRESULT STDMETHODCALLTYPE GetInputStatus (DWORD, DWORD*) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE GetOutputStatus (DWORD*) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE SetOutputBounds (LONGLONG, LONGLONG) override { return E_NOTIMPL; } HRESULT STDMETHODCALLTYPE ProcessEvent (DWORD, IMFMediaEvent*) override { return E_NOTIMPL; }
+	HRESULT STDMETHODCALLTYPE ProcessMessage (MFT_MESSAGE_TYPE m, ULONG_PTR p) override { const HRESULT h = in->ProcessMessage (m, p); if (m == MFT_MESSAGE_NOTIFY_START_OF_STREAM) { say (METransformNeedInput); say (METransformNeedInput); } return h; }
+	HRESULT STDMETHODCALLTYPE ProcessInput (DWORD a, IMFSample* s, DWORD f) override
+	{
+		if (!may) return MF_E_NOTACCEPTING; may--; const HRESULT h = in->ProcessInput (a, s, f); if (FAILED (h)) return h;
+		for (;;) { Com<IMFSample> o; Com<IMFMediaBuffer> b; MFCreateSample (o.put ()); MFCreateMemoryBuffer (std::max<DWORD> (size, 640 * 360 * 2), b.put ()); o->AddBuffer (b.p); MFT_OUTPUT_DATA_BUFFER d {}; d.pSample = o.p; DWORD st = 0; if (FAILED (in->ProcessOutput (0, 1, &d, &st))) break; if (!told && ready.empty ()) say (METransformHaveOutput); ready.push_back (o); say (METransformHaveOutput); } say (METransformNeedInput); return S_OK;
+	}
+	HRESULT STDMETHODCALLTYPE ProcessOutput (DWORD, DWORD, MFT_OUTPUT_DATA_BUFFER* b, DWORD*) override { if (!has) return E_UNEXPECTED; has--; if (!told) { told = true; b->dwStatus = MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE; return MF_E_TRANSFORM_STREAM_CHANGE; } if (ready.empty ()) return E_UNEXPECTED; b->pSample = ready.front ().p; b->pSample->AddRef (); ready.pop_front (); return S_OK; }
+};
+static void cardlike ()
+{
+	Stage s; if (!s.start (640, 360)) return; IMFActivate** a = nullptr; UINT32 n = 0; const MFT_REGISTER_TYPE_INFO o {MFMediaType_Video, MFVideoFormat_H264}; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SYNCMFT, nullptr, &o, &a, &n)) || !n) return; Com<IMFTransform> t; a[0]->ActivateObject (__uuidof (IMFTransform), t.out ()); if (!t) return; Com<IMFTransform> c; c.p = new Cardlike (t.p); auto e = Pack::with (s.dev.p, {640, 360, 30, 4000000}, c.p); IS (e != nullptr); if (!e) return; std::vector<Packet> v;
+	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); IS (e->give (p.p, i)); for (auto& x : e->take ()) v.push_back (x); } for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out. %s\n", v.size (), utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
+}
 static bool packing ()
 {
 	Stage s; if (!s.start (640, 360)) { printf ("no graphics at all\n"); IS (false); return false; } printf ("graphics: %s\n", s.warp ? "by the processor" : "a card"); auto e = Pack::make (s.dev.p, {640, 360, 30, 4000000}); if (!e) { printf ("this Windows can't make videos: the rest is left out\n"); return false; } printf ("packed by: %s%s\n", utf8 (e->name).c_str (), e->card ? " (card)" : "");
@@ -78,5 +108,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) engine (); printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { cardlike (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

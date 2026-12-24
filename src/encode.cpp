@@ -53,6 +53,8 @@ static std::vector<Com<IMFActivate>> encoders (ID3D11Device* dev, bool card)
 	if (!n) { a = nullptr; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, flags, &in, &out, &a, &n))) n = 0; }
 	for (UINT32 i = 0; i < n; i++) { Com<IMFActivate> c; c.p = a[i]; v.push_back (std::move (c)); } if (a) CoTaskMemFree (a); return v;
 }
+std::wstring Pack::tried;
+std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
 std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
 	if (!startMedia () || !dev) return nullptr;

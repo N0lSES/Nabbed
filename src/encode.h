@@ -19,7 +19,11 @@ class Pack // pictures to H.264
 public:
 	struct Want { int w = 1920, h = 1080, fps = 60, bits = 20000000; };
 	static std::unique_ptr<Pack> make (ID3D11Device*, Want, int skip = 0); // skip: how many ways of doing it have already gone wrong. Null when none are left
+	static std::unique_ptr<Pack> with (ID3D11Device*, Want, IMFTransform*); // this one, and no other
 	~Pack ();
+	std::wstring why; // what went wrong
+	static std::wstring tried; // the ones that wouldn't start
+	int64_t out_ () const { return made; }
 	bool card = false; std::wstring name; Bytes sps, pps; // sps, pps: known once the first picture is out
 	bool give (ID3D11Texture2D* picture, int64_t n); // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
 	std::vector<Packet> take (); // what's ready
