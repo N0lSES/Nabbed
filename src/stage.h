@@ -31,7 +31,8 @@ public:
 	bool lost () const { return !dev || FAILED (dev->GetDeviceRemovedReason ()); }
 	bool empty = true; // nothing to see
 	void rest (); // lets go of the windows and cameras
-	int w = 0, h = 0; bool warp = false; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1DeviceContext> d2;
+	int w = 0, h = 0; bool warp = false; std::wstring turn; // turn: whether Windows lets it go before a game
+	 Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1DeviceContext> d2;
 	Com<ID2D1Bitmap1> whole; // the picture, for the preview to draw
 private:
 	struct Live { std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };

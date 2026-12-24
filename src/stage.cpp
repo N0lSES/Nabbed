@@ -21,8 +21,8 @@ bool Stage::start (int a, int b)
 	for (const auto t : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP}) for (const UINT f : {(UINT)D3D11_CREATE_DEVICE_VIDEO_SUPPORT, 0u}) if (!dev && SUCCEEDED (D3D11CreateDevice (nullptr, t, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | f, nullptr, 0, D3D11_SDK_VERSION, dev.put (), nullptr, ctx.put ()))) warp = t == D3D_DRIVER_TYPE_WARP;
 	if (!dev) return false; Com<ID3D10Multithread> m; if (SUCCEEDED (dev.as (m))) m->SetMultithreadProtected (TRUE);
 	Com<IDXGIDevice> g; Com<ID2D1Factory1> f; Com<ID2D1Device> d; if (FAILED (dev.as (g)) || FAILED (Ui::get ().d2d.as (f)) || FAILED (f->CreateDevice (g.p, d.put ())) || FAILED (d->CreateDeviceContext (D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2.put ()))) return false;
-	{ using F = LONG (APIENTRY*) (HANDLE, int); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); if (f && f (GetCurrentProcess (), 4)) f (GetCurrentProcess (), 3); Com<IDXGIDevice1> late; if (SUCCEEDED (dev.as (late))) late->SetMaximumFrameLatency (16); } // (high, or a bit above the rest where Windows won't have that)
-	g->SetGPUThreadPriority (7); // (what OBS does too: a game that uses all of the card would leave nothing for this otherwise)
+	{ using F = LONG (APIENTRY*) (HANDLE, int); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); LONG a = f ? f (GetCurrentProcess (), 4) : -1, b = a && f ? f (GetCurrentProcess (), 3) : 0; wchar_t t[80]; swprintf (t, 80, L"card's turn: %ls", !a ? L"high" : !b ? L"above the rest" : L"like the rest"); turn = t; Com<IDXGIDevice1> late; if (SUCCEEDED (dev.as (late))) late->SetMaximumFrameLatency (16); } // (high, or a bit above the rest where Windows won't have that)
+	if (FAILED (g->SetGPUThreadPriority (7))) turn += L", no more than that"; // (what OBS does too: a game that uses all of the card would leave nothing for this otherwise)
 	d2->SetTextAntialiasMode (D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); return size (a, b);
 }
 Com<ID2D1Bitmap1> Stage::wrap (ID3D11Texture2D* t, bool target)

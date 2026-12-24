@@ -55,7 +55,7 @@ static std::vector<Com<IMFActivate>> encoders (ID3D11Device* dev, bool card)
 }
 std::wstring Pack::tried;
 std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
-bool Pack::careful = false;
+bool Pack::careful = true; // (tried the other way on a real card: with a heavy game beside it, it hardly got anything done)
 void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; bad = true; }
 std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
@@ -99,7 +99,7 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 	if (vp)
 	{
 		auto& v = from[p]; if (!v) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC d {}; d.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (FAILED (vd->CreateVideoProcessorInputView (p, ve.p, &d, v.put ()))) return s; }
-		Slot& o = slots[at++ % slots.size ()]; D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, o.view.p, 0, 1, &q))) return s;
+		Slot& o = slots[at++ % slots.size ()]; D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, o.view.p, 0, 1, &q))) return s; ctx->Flush (); // (off to the card now, not when there's enough of it to be worth the trip)
 		if (FAILED (MFCreateDXGISurfaceBuffer (__uuidof (ID3D11Texture2D), o.tex.p, 0, FALSE, b.put ()))) return s; Com<IMF2DBuffer> two; DWORD n = (DWORD)(w * h * 3 / 2); if (SUCCEEDED (b.as (two))) two->GetContiguousLength (&n); b->SetCurrentLength (n);
 	}
 	else // by hand
