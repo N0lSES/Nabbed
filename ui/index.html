@@ -1,1 +1,110 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nabbed</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="main">
+	<header class="low">
+		<h1>NABBED</h1>
+		<span id="watching" class="quiet"></span>
+		<span class="space"></span>
+		<button data-go="clips">Your clips</button>
+		<button data-go="settings">Settings</button>
+	</header>
+	<div id="top">
+		<section id="live"><div id="hole"></div></section>
+		<aside id="latest"><h2>Just nabbed</h2><div id="newest"></div><span class="space"></span><p class="quiet" id="newhelp"></p></aside>
+		<div id="adding" hidden>
+			<header class="low"><h1>ADD A SOURCE</h1><span class="space"></span><button id="addshut">Close</button></header>
+			<div class="split"><nav id="kinds"></nav><section id="picks"><h2 id="kindname"></h2><p id="kindabout"></p><div id="options"></div></section></div>
+		</div>
+	</div>
+	<div id="held">
+		<b id="heldtext"></b>
+		<div id="heldbar"><i></i></div>
+		<span class="quiet">now</span>
+		<div id="lengths" class="pick" role="group" aria-label="How much to hold on to"></div>
+	</div>
+	<div id="docks">
+		<section><div class="head"><h2>Scenes</h2><button id="newscene" class="plus" aria-label="Add a scene">+</button></div><div id="scenes"></div></section>
+		<section><div class="head"><h2>Sources</h2><button id="newsource" class="plus" aria-label="Add a source">+</button></div><div id="sources"></div></section>
+		<section id="mixer"><h2>Sound</h2><div id="sounds"></div></section>
+		<section id="go">
+			<button id="nab" class="red"><b></b><span></span></button>
+			<button id="record"></button>
+			<div class="two"><button id="hold"></button><button id="shot">Take a shot</button></div>
+		</section>
+	</div>
+	<footer class="quiet"><span id="fps"></span><span id="missed"></span><span id="who"></span><span class="space"></span><span id="room2"></span></footer>
+</main>
+<main id="clips" hidden>
+	<header>
+		<h1>YOUR CLIPS</h1>
+		<input id="find" type="search" aria-label="Search your clips" placeholder="Search by game, name or day…" spellcheck="false">
+		<button data-go="main">Back to Nabbed</button>
+	</header>
+	<div class="split">
+		<nav><div id="places"></div><span class="space"></span><div id="space" class="quiet"><span id="used"></span><div class="meter"><i></i></div><p id="overtext"></p><button id="clear" hidden>Move them to the Recycle Bin</button></div></nav>
+		<section id="list" tabindex="-1"><div class="row middle"><h2 id="placename"></h2><span class="space"></span><button id="join" hidden>Join them into one</button></div><div id="grid"></div><p id="none" class="quiet" hidden></p></section>
+		<aside id="one" hidden>
+			<img id="big" alt="">
+			<input id="name" aria-label="Name of this clip" maxlength="80" spellcheck="false">
+			<dl id="facts"></dl>
+			<button id="trim" class="red tall">TRIM</button>
+			<div class="two"><button data-do="copy">Copy</button><button data-do="friend">Send to a friend</button><button data-do="show">Show in folder</button><button data-do="bin">Recycle bin</button></div>
+		</aside>
+	</div>
+</main>
+<main id="trimmer" hidden>
+	<header>
+		<h1>TRIM</h1><span id="cliptitle" class="quiet"></span><span class="space"></span>
+		<button id="nabbit">Trim in Nabbit</button>
+		<button data-go="clips">Back to your clips</button>
+	</header>
+	<div class="split">
+		<section id="cutting">
+			<div id="screen"><div id="frame"><video id="film" playsinline></video><div id="cut" hidden></div></div></div>
+			<div class="row middle"><button id="play">Play</button><b id="now"></b><span id="kept" class="quiet"></span><span class="space"></span><span id="cuthint" class="quiet"></span></div>
+			<div id="strip"><canvas id="frames"></canvas><i id="offa"></i><i id="offb"></i><div id="kepts"></div><div id="marks"></div><i id="needle"></i><button class="grab" id="ga" aria-label="Start"></button><button class="grab" id="gb" aria-label="End"></button></div>
+			<p id="keyhelp" class="quiet"></p>
+		</section>
+		<aside id="making">
+			<h3>Shape</h3><div id="shapes" class="pick even"></div>
+			<h3>Fit into</h3><div id="fits" class="fits"></div>
+			<div id="own" hidden><input id="mb" type="number" min="1" max="5000" aria-label="Size in megabytes"> MB</div>
+			<div id="louds"><h3>Sound, each on its own</h3><div id="tracks"></div><p id="loudhelp" class="quiet"></p></div>
+			<span class="space"></span>
+			<p id="about" class="quiet"></p>
+			<div id="progress" hidden><div class="meter"><i></i></div><button id="unmake">Stop</button></div>
+			<button id="clipcopy" class="red tall">COPY</button>
+			<div id="cliprow" class="two"><button id="clipsave">Save</button><button id="clipfriend">Send to a friend</button></div>
+		</aside>
+	</div>
+</main>
+<main id="settings" hidden>
+	<header><h1>SETTINGS</h1><span class="space"></span><button data-go="main">Back to Nabbed</button></header>
+	<div class="settings">
+		<div>
+			<h2>Shortcuts</h2><div id="keys"></div>
+			<p class="quiet">Click one, then press the new keys. Escape leaves it as it was, Backspace clears it. If a game runs as administrator, Nabbed has to as well before it hears them.</p>
+			<h2>When it runs</h2><div id="runs"></div>
+			<h2>What shows</h2><div id="shows"></div>
+		</div>
+		<div>
+			<h2>Quality</h2><div id="quality"></div><p id="cost" class="quiet"></p>
+			<h2>Sound</h2><div class="line"><label for="mic">Microphone</label><select id="mic"></select></div><div id="tracks2"></div>
+			<p id="apart" class="quiet"></p>
+			<h2>Space</h2><label id="roomlabel" class="small"><span></span><input id="room" type="range" min="10" max="500" step="10"></label>
+			<div class="line"><span>Folder</span><span class="row"><button id="folder"></button><button id="open">Open</button></span></div>
+			<p class="quiet">In a folder for each game. Everything stays on this computer.</p>
+			<p id="version" class="quiet"></p>
+		</div>
+	</div>
+</main>
+<div id="bar" role="status" hidden><span></span><button id="undo">Undo</button></div>
+<script src="app.js"></script>
+</body>
+</html>

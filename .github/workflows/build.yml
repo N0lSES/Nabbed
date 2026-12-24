@@ -19,9 +19,27 @@ jobs:
       - run: ctest --test-dir build -C Release --verbose
         env:
           NABBED_KEEP: ${{ github.workspace }}\kept
+      - name: Open it, and look at its screens
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $p = Start-Process build/Release/Nabbed.exe -ArgumentList "--check", "$pwd\look", "$pwd\tests\pictures" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Nabbed did not finish" }
+          "exit code $($p.ExitCode)"; Get-Content look/why.txt -ErrorAction SilentlyContinue; Get-ChildItem look/web*.txt | ForEach-Object { "$($_.Name): $(Get-Content $_)" }
+          if ($p.ExitCode -ne 0) { throw "It stopped" }
+          Get-Item build/Release/Nabbed.exe | Select-Object Length
       - name: Play the files with something that isn't Windows
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           pip install -q imageio-ffmpeg numpy
           python tests/play.py kept
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nabbed
+          path: |
+            build/Release/Nabbed.exe
+            look/*.png
+            kept/*.mp4
+          if-no-files-found: ignore

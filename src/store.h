@@ -33,7 +33,7 @@ public:
 	Settings set; void keep () const;
 	fs::path folder () const { return set.folder.empty () ? home : fs::path (set.folder); }
 	fs::path at (const Clip& c) const { return fs::path (c.file).is_absolute () ? fs::path (c.file) : folder () / c.file; }
-	fs::path place (const std::wstring& game, const wchar_t* more = L"") const; // where a new one goes. Nothing's there yet
+	fs::path place (const std::wstring& game, const wchar_t* more = L"", bool alone = false) const; // alone: from another thread, so only the disk is looked at. where a new one goes. Nothing's there yet
 	const std::vector<Clip>& all () const { return list; } // newest first
 	const Clip* find (const std::string& id) const; void add (Clip); void change (const Clip&); void drop (const std::string& id);
 	void look (); // what's really in the folder

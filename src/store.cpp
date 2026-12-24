@@ -51,9 +51,9 @@ std::wstring safeName (std::wstring s)
 	std::wstring o; for (wchar_t c : s) { if (c < 32 || wcschr (L"<>:\"/\\|?*", c)) c = L' '; if (c != L' ' || (!o.empty () && o.back () != L' ')) o += c; } if (o.size () > 80) o.resize (80); if (!o.empty () && o.back () >= 0xD800 && o.back () < 0xDC00) o.pop_back (); while (!o.empty () && (o.back () == L' ' || o.back () == L'.')) o.pop_back ();
 	static const std::set<std::wstring> no {L"con", L"prn", L"aux", L"nul", L"com1", L"com2", L"com3", L"com4", L"lpt1", L"lpt2", L"lpt3"}; return o.empty () || no.count (lower (o)) ? L"Clips" : o;
 }
-fs::path Store::place (const std::wstring& game, const wchar_t* more) const
+fs::path Store::place (const std::wstring& game, const wchar_t* more, bool alone) const
 {
-	SYSTEMTIME t; GetLocalTime (&t); wchar_t d[40]; swprintf (d, 40, L" %04d-%02d-%02d %02d.%02d.%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); const std::wstring g = safeName (game.empty () ? L"Desktop" : game), n = g + d + more; std::error_code no; const fs::path in = folder () / g; fs::path f = in / (n + L".mp4"); for (int i = 2; fs::exists (f, no) || std::any_of (list.begin (), list.end (), [&] (const Clip& c) { return at (c) == f; }); i++) f = in / (n + L" (" + std::to_wstring (i) + L").mp4"); return f;
+	SYSTEMTIME t; GetLocalTime (&t); wchar_t d[40]; swprintf (d, 40, L" %04d-%02d-%02d %02d.%02d.%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond); const std::wstring g = safeName (game.empty () ? L"Desktop" : game), n = g + d + more; std::error_code no; const fs::path in = folder () / g; fs::path f = in / (n + L".mp4"); for (int i = 2; fs::exists (f, no) || (!alone && std::any_of (list.begin (), list.end (), [&] (const Clip& c) { return at (c) == f; })); i++) f = in / (n + L" (" + std::to_wstring (i) + L").mp4"); return f;
 }
 static json load (const fs::path& p) { const auto d = readFile (p); return json::parse (d.begin (), d.end (), nullptr, false); }
 static void put (const fs::path& p, const json& j) { const auto s = j.dump (1, '\t', false, json::error_handler_t::replace); writeFile (p, {s.begin (), s.end ()}); }

@@ -83,7 +83,7 @@ void Engine::settle (double to) // (locked) whatever was waiting for its sound t
 void Engine::heard (int64_t a, const float* const each[], const float* mix)
 {
 	std::lock_guard l (lock); if (!speak) { block = -1; return; } std::vector<int16_t> d (Listener::BLOCK * 2);
-	if (voices.empty ()) { for (size_t i = 0; i < from.size (); i++) { auto v = Voice::make (i ? 128000 : 192000); if (!v) { voices.clear (); speak = false; st.problem = L"Windows couldn't pack the sound. Some versions need the Media Feature Pack."; return; } voices.push_back (std::move (v)); } said.assign (voices.size (), a - 1024); block = a; } // (what comes out is one moment later than what went in)
+	if (voices.empty ()) { for (size_t i = 0; i < from.size (); i++) { auto v = Voice::make (i ? 128000 : 192000); if (!v) { voices.clear (); speak = false; st.problem = L"Windows couldn't pack the sound. Some versions need the Media Feature Pack."; return; } voices.push_back (std::move (v)); } said.assign (voices.size (), a); block = a; }
 	if (a != block) { for (auto& s : said) s += a - block; } block = a + (int64_t)Listener::BLOCK;
 	for (size_t i = 0; i < voices.size (); i++) { const float* p = from[i] < 0 ? mix : each[from[i]]; for (size_t k = 0; k < d.size (); k++) d[k] = (int16_t)std::lround (std::clamp (p[k], -1.f, 1.f) * 32767); for (auto& b : voices[i]->give (d.data (), Listener::BLOCK)) { Packet q; q.track = (int)i + 1; q.at = said[i]; q.key = true; q.data = std::make_shared<Bytes> (std::move (b)); said[i] += 1024; if (q.at >= 0) packed (q); } }
 	settle ((double)(block - 2048) / 48000);
