@@ -56,5 +56,5 @@ jobs:
           Set-Content notes.md ([regex]::Match($text, "(?s)## $([regex]::Escape($v))\r?\n(.*?)(?=\r?\n## |\z)").Groups[1].Value.Trim())
           # (the zip and the picture are what Nabbit's Apps page uses)
           Compress-Archive -Path build/Release/Nabbed.exe, LICENSE, NOTICES.md -DestinationPath Nabbed-win64.zip
-          gh release create "v$v" build/Release/Nabbed.exe Nabbed-win64.zip NOTICES.md --target $env:GITHUB_SHA --title "Nabbed $v" --notes-file notes.md
+          gh release create "v$v" build/Release/Nabbed.exe Nabbed-win64.zip NOTICES.md assets/Nabbed.png --target $env:GITHUB_SHA --title "Nabbed $v" --notes-file notes.md
           if ($LASTEXITCODE -ne 0) { throw 'The release was not made' }
