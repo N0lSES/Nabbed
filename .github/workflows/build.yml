@@ -20,6 +20,7 @@ jobs:
         env:
           NABBED_KEEP: ${{ github.workspace }}\kept
       - name: Play the files with something that isn't Windows
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           pip install -q imageio-ffmpeg numpy
