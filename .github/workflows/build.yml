@@ -16,4 +16,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -B build -A x64
       - run: cmake --build build --config Release --parallel
-      - run: ctest --test-dir build -C Release --output-on-failure --verbose
+      - run: ctest --test-dir build -C Release --verbose
+        env:
+          NABBED_KEEP: ${{ github.workspace }}\kept
+      - name: Play the files with something that isn't Windows
+        shell: pwsh
+        run: |
+          pip install -q imageio-ffmpeg numpy
+          python tests/play.py kept
