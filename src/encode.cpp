@@ -55,7 +55,8 @@ static std::vector<Com<IMFActivate>> encoders (ID3D11Device* dev, bool card)
 }
 std::wstring Pack::tried;
 std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
-void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; bad = true; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; }
+bool Pack::careful = false;
+void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; bad = true; }
 std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
 	tried.clear (); if (!startMedia () || !dev) return nullptr;
@@ -66,31 +67,31 @@ std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 	}
 	return nullptr;
 }
-Pack::~Pack () { if (t) { t->ProcessMessage (MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); t->ProcessMessage (MFT_MESSAGE_COMMAND_FLUSH, 0); Com<IMFShutdown> s; if (SUCCEEDED (t.as (s))) s->Shutdown (); } }
+Pack::~Pack () { quit = true; if (thread.joinable ()) thread.join (); if (t) { t->ProcessMessage (MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); t->ProcessMessage (MFT_MESSAGE_COMMAND_FLUSH, 0); Com<IMFShutdown> s; if (SUCCEEDED (t.as (s))) s->Shutdown (); } }
 bool Pack::start (ID3D11Device* d, IMFTransform* x)
 {
 	d->AddRef (); dev.p = d; d->GetImmediateContext (ctx.put ()); x->AddRef (); t.p = x; const int w = want.w, h = want.h;
-	{ Com<IMFAttributes> a; if (SUCCEEDED (t->GetAttributes (a.put ())) && a) { UINT32 async = 0; a->GetUINT32 (MF_TRANSFORM_ASYNC, &async); if (async) { a->SetUINT32 (MF_TRANSFORM_ASYNC_UNLOCK, TRUE); if (FAILED (t.as (events))) return false; } a->SetUINT32 (MF_LOW_LATENCY, TRUE); } }
+	{ Com<IMFAttributes> a; if (SUCCEEDED (t->GetAttributes (a.put ())) && a) { UINT32 async = 0; a->GetUINT32 (MF_TRANSFORM_ASYNC, &async); if (async) { a->SetUINT32 (MF_TRANSFORM_ASYNC_UNLOCK, TRUE); if (FAILED (t.as (events))) return false; } eager = async && !careful; if (!eager) a->SetUINT32 (MF_LOW_LATENCY, TRUE); } } // (a card does several at once if it's let)
 	// The card turns the pictures into what the encoder eats, if it can
 	D3D11_VIDEO_PROCESSOR_CONTENT_DESC c {}; c.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE; c.InputWidth = c.OutputWidth = (UINT)w; c.InputHeight = c.OutputHeight = (UINT)h; c.InputFrameRate = c.OutputFrameRate = {(UINT)want.fps, 1}; c.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL; UINT can = 0;
 	if (card && SUCCEEDED (dev.as (vd)) && SUCCEEDED (ctx.as (vc)) && SUCCEEDED (vd->CreateVideoProcessorEnumerator (&c, ve.put ())) && SUCCEEDED (ve->CheckVideoProcessorFormat (DXGI_FORMAT_NV12, &can)) && (can & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) && SUCCEEDED (vd->CreateVideoProcessor (ve.p, 0, vp.put ())))
 	{
 		D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb {}, yuv {}; yuv.YCbCr_Matrix = 1; yuv.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235; rgb.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255; vc->VideoProcessorSetStreamColorSpace (vp.p, 0, &rgb); vc->VideoProcessorSetOutputColorSpace (vp.p, &yuv); vc->VideoProcessorSetStreamAutoProcessingMode (vp.p, 0, FALSE);
 		D3D11_TEXTURE2D_DESC q {}; q.Width = (UINT)w; q.Height = (UINT)h; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_NV12; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER;
-		for (int i = 0; i < 16; i++) { Slot s; D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) { q.BindFlags = D3D11_BIND_RENDER_TARGET; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) break; } if (FAILED (vd->CreateVideoProcessorOutputView (s.tex.p, ve.p, &o, s.view.put ()))) break; slots.push_back (std::move (s)); }
-		if (slots.size () < 16) { slots.clear (); vp = {}; }
+		for (int i = 0; i < 24; i++) { Slot s; D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) { q.BindFlags = D3D11_BIND_RENDER_TARGET; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) break; } if (FAILED (vd->CreateVideoProcessorOutputView (s.tex.p, ve.p, &o, s.view.put ()))) break; slots.push_back (std::move (s)); }
+		if (slots.size () < 24) { slots.clear (); vp = {}; }
 	}
 	if (card) { UINT token = 0; if (FAILED (MFCreateDXGIDeviceManager (&token, manager.put ())) || FAILED (manager->ResetDevice (dev.p, token))) return false; if (FAILED (t->ProcessMessage (MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)manager.p))) { slots.clear (); vp = {}; } }
 	const auto o = videoType (MFVideoFormat_H264, want), i = videoType (MFVideoFormat_NV12, want); if (!o || !i) return false; o->SetUINT32 (MF_MT_AVG_BITRATE, (UINT32)want.bits); o->SetUINT32 (MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High); o->SetUINT32 (MF_MT_MAX_KEYFRAME_SPACING, (UINT32)want.fps); i->SetUINT32 (MF_MT_DEFAULT_STRIDE, (UINT32)w);
 	const auto tune = [&]
 	{
 		Com<ICodecAPI> k; if (FAILED (t.as (k))) return; const auto set = [&] (const GUID& g, UINT32 v) { VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = v; k->SetValue (&g, &q); }; VARIANT yes; VariantInit (&yes); yes.vt = VT_BOOL; yes.boolVal = VARIANT_TRUE;
-		set (CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR); set (CODECAPI_AVEncCommonMeanBitRate, (UINT32)want.bits); set (CODECAPI_AVEncCommonMaxBitRate, (UINT32)std::min (want.bits * 1.5, 2e8)); set (CODECAPI_AVEncMPVGOPSize, (UINT32)want.fps); set (CODECAPI_AVEncMPVDefaultBPictureCount, 0); k->SetValue (&CODECAPI_AVLowLatencyMode, &yes); // (a picture a second that can start a video: that's how closely a clip can be cut)
+		set (CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR); set (CODECAPI_AVEncCommonMeanBitRate, (UINT32)want.bits); set (CODECAPI_AVEncCommonMaxBitRate, (UINT32)std::min (want.bits * 1.5, 2e8)); set (CODECAPI_AVEncMPVGOPSize, (UINT32)want.fps); set (CODECAPI_AVEncMPVDefaultBPictureCount, 0); if (!eager) k->SetValue (&CODECAPI_AVLowLatencyMode, &yes); // (a picture a second that can start a video: that's how closely a clip can be cut)
 	};
 	if (!card) { Com<ICodecAPI> k; VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = 0; if (SUCCEEDED (t.as (k))) k->SetValue (&CODECAPI_AVEncCommonQualityVsSpeed, &q); } // (by the processor: quick before pretty, as a game needs it more)
 	tune (); HRESULT hr = t->SetOutputType (0, o.p, 0); if (SUCCEEDED (hr)) hr = t->SetInputType (0, i.p, 0); if (FAILED (hr)) { wrong (L"the format", hr); return false; } tune ();
 	MFT_OUTPUT_STREAM_INFO s {}; if (FAILED (t->GetOutputStreamInfo (0, &s))) return false; own = (s.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0; size = std::max<DWORD> (s.cbSize, (DWORD)(w * h * 3 / 2));
-	return SUCCEEDED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)) && SUCCEEDED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
+	if (FAILED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)) || FAILED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0))) return false; if (events) thread = std::thread ([this] { feed (); }); return true;
 }
 Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 {
@@ -111,19 +112,26 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 }
 bool Pack::give (ID3D11Texture2D* p, int64_t n)
 {
-	pump (); if (bad || waiting.size () >= 8) return false; auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
-	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); waiting.push_back ({std::move (s), n}); given++; pump (); return true;
+	if (!events) pump (); { std::lock_guard l (lock); if (bad || waiting.size () >= (events ? 16u : 8u)) return false; } auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
+	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); { std::lock_guard l (lock); waiting.push_back ({std::move (s), n}); } given++; if (!events) pump (); return true;
+}
+void Pack::feed ()
+{
+	CoInitializeEx (nullptr, COINIT_MULTITHREADED); SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_HIGHEST); hurry (L"Capture"); HANDLE timer = CreateWaitableTimerExW (nullptr, nullptr, 2 /* high resolution */, TIMER_ALL_ACCESS); if (!timer) timer = CreateWaitableTimerW (nullptr, FALSE, nullptr);
+	while (!quit && !bad) { pump (); LARGE_INTEGER w; w.QuadPart = -10000; if (timer && SetWaitableTimer (timer, &w, 0, nullptr, nullptr, FALSE)) WaitForSingleObject (timer, 20); else Sleep (1); } // (a thousand times a second: it's only a question)
+	if (timer) CloseHandle (timer); CoUninitialize ();
 }
 void Pack::pump ()
 {
 	const auto in = [&]
 	{
 		if (wantKey) { Com<ICodecAPI> k; VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = 1; if (SUCCEEDED (t.as (k))) k->SetValue (&CODECAPI_AVEncVideoForceKeyFrame, &q); wantKey = false; }
-		const HRESULT hr = t->ProcessInput (0, waiting.front ().first.p, 0); if (hr == MF_E_NOTACCEPTING) return false; if (FAILED (hr)) { wrong (L"taking a picture", hr); return false; } waiting.pop_front (); return true;
+		Com<IMFSample> next; { std::lock_guard l (lock); next = waiting.front ().first; } const HRESULT hr = t->ProcessInput (0, next.p, 0); if (hr == MF_E_NOTACCEPTING) return false; if (FAILED (hr)) { wrong (L"taking a picture", hr); return false; } std::lock_guard l (lock); waiting.pop_front (); return true;
 	};
-	if (!events) { while (!waiting.empty () && !bad) { const bool took = in (); while (!bad && out ()) {} if (!took) break; } return; }
+	const auto some = [&] { std::lock_guard l (lock); return !waiting.empty (); };
+	if (!events) { while (some () && !bad) { const bool took = in (); while (!bad && out ()) {} if (!took) break; } return; }
 	for (int i = 0; i < 64 && !bad; i++) { Com<IMFMediaEvent> e; MediaEventType k = MEUnknown; if (FAILED (events->GetEvent (MF_EVENT_FLAG_NO_WAIT, e.put ()))) break; e->GetType (&k); if (k == METransformNeedInput) needs++; else if (k == METransformHaveOutput) out (); else if (k == MEError) { HRESULT hr = S_OK; e->GetStatus (&hr); wrong (L"it said so", hr); } }
-	while (needs > 0 && !waiting.empty () && !bad) if (in ()) needs--; else break;
+	while (needs > 0 && some () && !bad) if (in ()) needs--; else break;
 }
 bool Pack::out ()
 {
@@ -134,13 +142,14 @@ bool Pack::out ()
 		if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { Com<IMFMediaType> q; if (FAILED (t->GetOutputAvailableType (0, 0, q.put ())) || FAILED (t->SetOutputType (0, q.p, 0))) { wrong (L"a new format", hr); return false; } if (events) return true; continue; } // (one on a card says when it has something: asking sooner is an error)
 		if (FAILED (hr)) { wrong (L"giving a picture", hr); return false; } if (!s) return false;
 		Com<IMFMediaBuffer> all; BYTE* d = nullptr; DWORD n = 0; LONGLONG when = 0; s->GetSampleTime (&when); if (FAILED (s->ConvertToContiguousBuffer (all.put ())) || FAILED (all->Lock (&d, nullptr, &n))) { bad = true; return false; }
-		Packet p; auto v = std::make_shared<Bytes> (unpackPicture (d, n, sps, pps, p.key)); all->Unlock ();
+		Packet p; Bytes a, c; auto v = std::make_shared<Bytes> (unpackPicture (d, n, a, c, p.key)); all->Unlock ();
+		if (sps.empty () && !a.empty () && !c.empty ()) { sps = a; pps = c; } // (once: another thread reads them after the first picture)
 		if (sps.empty ()) { Com<IMFMediaType> q; UINT32 k = 0; if (SUCCEEDED (t->GetOutputCurrentType (0, q.put ())) && SUCCEEDED (q->GetBlobSize (MF_MT_MPEG_SEQUENCE_HEADER, &k)) && k) { Bytes h (k); bool no = false; q->GetBlob (MF_MT_MPEG_SEQUENCE_HEADER, h.data (), k, nullptr); unpackPicture (h.data (), k, sps, pps, no); } }
-		const int64_t f = (when * want.fps + SECOND / 2) / SECOND; made++; if (v->empty ()) return true; p.data = std::move (v); p.at = f * 90000 / want.fps; ready.push_back (std::move (p)); return true;
+		const int64_t f = (when * want.fps + SECOND / 2) / SECOND; made++; if (v->empty ()) return true; if (f <= last) { if (eager) careful = again = true; wrong (L"pictures out of order", S_OK); return false; } last = f; p.data = std::move (v); p.at = f * 90000 / want.fps; std::lock_guard l (lock); ready.push_back (std::move (p)); return true;
 	}
 	return false;
 }
-std::vector<Packet> Pack::take () { pump (); return std::exchange (ready, {}); }
+std::vector<Packet> Pack::take () { if (!events) pump (); std::lock_guard l (lock); return std::exchange (ready, {}); }
 
 // ---------- Sound ----------
 std::unique_ptr<Voice> Voice::make (int bits)

@@ -40,7 +40,7 @@ struct Config
 	bool track[CHANNELS] {true, true, true, true}; std::vector<std::wstring> games; bool operator== (const Config&) const = default;
 };
 int bitsFor (int w, int h, int fps, double quality);
-struct Status { bool on = false, card = false, recording = false, paused = false, empty = true; int fps = 0, w = 0, h = 0; int64_t missed = 0; double held = 0, recorded = 0, memory = 0; std::wstring encoder, game, problem; };
+struct Status { bool on = false, card = false, recording = false, paused = false, empty = true; int fps = 0, w = 0, h = 0; int64_t missed = 0, all = 0; double held = 0, recorded = 0, memory = 0; std::wstring encoder, game, problem; };
 
 class Engine
 {
@@ -58,6 +58,6 @@ private:
 	Out out; std::mutex lock; std::thread thread; std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr, shownAt = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
 	Stage stage; std::unique_ptr<Pack> pack; int skip = 0; Held held; std::vector<Ask> asks; std::unique_ptr<Roll> roll; std::vector<std::unique_ptr<Writer>> writing;
 	std::vector<std::unique_ptr<Voice>> voices; std::vector<int> from; std::vector<int64_t> said; std::vector<std::string> names; bool speak = false; int64_t block = -1; // from: which channel each track is, -1 for everything
-	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, gameAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
+	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0, lateBefore = 0, late = 0; double seenTo = 0, most = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, gameAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
 };
 } // namespace nabbed

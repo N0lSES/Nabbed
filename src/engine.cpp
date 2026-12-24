@@ -36,6 +36,7 @@ Writer::~Writer () { close (); if (thread.joinable ()) thread.join (); }
 // ---------- The rest of it ----------
 Engine::Engine (Out o) : out (std::move (o))
 {
+	{ struct { ULONG version = 1, which = 5, on = 0; } p; using F = BOOL (WINAPI*) (HANDLE, int, void*, DWORD); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"kernel32.dll"), "SetProcessInformation"); if (f) f (GetCurrentProcess (), 4, &p, sizeof p); } // (Windows slows down programs whose window can't be seen, and their timers. Not this one)
 	nabbed::now (); Ui::get (); ears = std::make_unique<Listener> ([] { return nabbed::now (); }, [this] (int64_t a, const float* const e[], const float* m) { heard (a, e, m); }); thread = std::thread ([this] { run (); });
 }
 Engine::~Engine () { stop (); quit = true; thread.join (); ears.reset (); writing.clear (); }
@@ -63,7 +64,7 @@ Shape Engine::shapeNow () const { Shape s; s.w = stage.w; s.h = stage.h; s.fps =
 
 void Engine::packed (const Packet& p) // (locked)
 {
-	if (have.hold) held.add (p);
+	if (!p.track) seenTo = (double)p.at / 90000; if (have.hold) held.add (p);
 	if (!roll) return; if (!roll->file && !p.track && p.key && !pack->sps.empty () && (double)p.at / 90000 >= roll->asked - 1)
 	{
 		const fs::path to = roll->to; const double t0 = (double)p.at / 90000; roll->file = std::make_unique<Writer> (to, shapeNow (), p.at, [this, t0, gaps = roll->gaps, look = roll->look, game = roll->game, s = names, w = stage.w, h = stage.h] (Writer::End e)
@@ -78,12 +79,12 @@ void Engine::settle (double to) // (locked) whatever was waiting for its sound t
 {
 	std::erase_if (asks, [&] (Ask& a)
 	{
-		if (to < a.at) return false; const auto v = held.last (a.seconds, (int64_t)(a.at * 90000)); int64_t t0 = -1; for (const auto& p : v) if (!p.track) { t0 = p.at; break; }
+		if (to < a.at || (to < 1e11 && seenTo < a.at - 0.05 && nabbed::now () - a.at < 2.5)) return false; const auto v = held.last (a.seconds, (int64_t)(a.at * 90000)); int64_t t0 = -1; for (const auto& p : v) if (!p.track) { t0 = p.at; break; }
 		if (t0 < 0 || !pack || pack->sps.empty ()) { Kept k; k.problem = L"There was nothing to save yet."; std::thread ([this, k] { out.kept (k); }).detach (); return true; }
 		auto w = std::make_unique<Writer> (a.to, shapeNow (), t0, [this, look = std::move (a.look), game = a.game, m = marksIn ((double)t0 / 90000, a.at), s = names, ww = stage.w, hh = stage.h] (Writer::End e) { Kept k; k.file = e.to; k.ok = e.ok; k.length = e.length; k.marks = m; k.look = look; k.game = game; k.sounds = s; k.w = ww; k.h = hh; if (!e.ok) k.problem = L"The clip couldn't be written. Is there room on the disk?"; out.kept (std::move (k)); });
 		for (const auto& p : v) w->add (p); w->close (); writing.push_back (std::move (w)); return true;
 	});
-	if (roll && roll->end && to >= roll->end) { if (roll->file) { roll->file->close (); writing.push_back (std::move (roll->file)); } else { Kept k; k.whole = true; k.problem = L"It stopped before there was anything to record."; std::thread ([this, k] { out.kept (k); }).detach (); } roll.reset (); }
+	if (roll && roll->end && to >= roll->end && (to > 1e11 || seenTo >= roll->end - 0.05 || nabbed::now () - roll->end > 1.8)) { if (roll->file) { roll->file->close (); writing.push_back (std::move (roll->file)); } else { Kept k; k.whole = true; k.problem = L"It stopped before there was anything to record."; std::thread ([this, k] { out.kept (k); }).detach (); } roll.reset (); }
 }
 void Engine::heard (int64_t a, const float* const each[], const float* mix)
 {
@@ -98,7 +99,7 @@ bool Engine::begin () // the encoder, and everything that goes with it
 	const Pack::Want w {stage.w, stage.h, have.fps, bitsFor (stage.w, stage.h, have.fps, have.quality)}; auto p = Pack::make (stage.dev.p, w, skip); std::lock_guard l (lock); pack = std::move (p); last = -1; held.clear ();
 	if (out.log) out.log ((pack ? L"started: " + pack->name + (pack->card ? L" (card)" : L" (processor)") + (stage.warp ? L", drawn by the processor" : L"") : std::wstring (L"no encoder")) + L", " + std::to_wstring (w.w) + L"x" + std::to_wstring (w.h) + L" at " + std::to_wstring (w.fps) + (Pack::tried.empty () ? L"" : L". " + Pack::tried)); missedBefore = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0;
 	if (!pack) { st.problem = L"Windows couldn't make the video. Some versions need the Media Feature Pack."; return false; }
-	names = {"Everything"}; from = {-1}; for (int c = 0; c < CHANNELS; c++) if (have.track[c] && !ears->leave[c]) { names.push_back (CHANNEL[c]); from.push_back (c); } voices.clear (); block = -1; speak = true; st.card = pack->card; st.encoder = pack->name; st.problem.clear (); st.missed = 0; return true;
+	names = {"Everything"}; from = {-1}; for (int c = 0; c < CHANNELS; c++) if (have.track[c] && !ears->leave[c]) { names.push_back (CHANNEL[c]); from.push_back (c); } voices.clear (); block = -1; speak = true; st.card = pack->card; st.encoder = pack->name; st.problem.clear (); st.missed = st.all = 0; late = lateBefore = 0; most = 0; return true;
 }
 void Engine::end (bool keepRoll)
 {
@@ -134,13 +135,13 @@ void Engine::turn ()
 	const int64_t skipped = last < 0 ? 0 : n - last - 1; last = n; const double t0 = nabbed::now (); stage.draw (g, have.pointer); frames++;
 	if (pack)
 	{
-		bool full = false; { std::lock_guard l (lock); if (roll && (!roll->file || roll->back)) pack->key (); } full = !pack->give (stage.picture (), n); auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
+		bool full = false; { std::lock_guard l (lock); if (roll && (!roll->file || roll->back)) pack->key (); } full = !pack->give (stage.picture (), n); auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; st.all += skipped + 1; late += skipped; most = std::max (most, pack->behind ()); for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
 		if (roll && roll->file && roll->file->failed ()) { roll->end = 0.001; rolling = false; } if (!asks.empty () && nabbed::now () - asks.front ().at > 3) settle (nabbed::now ()); // (no sound to wait for)
 		if (roll && roll->end && nabbed::now () - roll->end > 2) settle (nabbed::now ());
 	}
-	if (pack && pack->broken ()) { if (out.log) out.log (L"stopped: " + pack->name + L", " + pack->why); if (!pack->worked () || ++broke > 3) { skip++; broke = 0; } end (true); } // (once more if it did work, and then the next way of doing it)
+	if (pack && pack->broken ()) { if (out.log) out.log (L"stopped: " + pack->name + L", " + pack->why); if (!pack->again && (!pack->worked () || ++broke > 3)) { skip++; broke = 0; } end (true); } // (once more if it did work, and then the next way of doing it)
 	const double took = nabbed::now () - t0; slowest = std::max (slowest, took); packedFrames++;
-	if (pack && nabbed::now () - logAt >= 30 && out.log) { int64_t m; { std::lock_guard l (lock); m = st.missed; } wchar_t s[120]; swprintf (s, 120, L"%.0f fps, %lld missed, slowest %.0f ms%ls", packedFrames / (nabbed::now () - logAt), (long long)(m - missedBefore), slowest * 1000, seen ? L", window open" : L""); out.log (s); missedBefore = m; logAt = nabbed::now (); slowest = 0; packedFrames = 0; }
+	if (pack && nabbed::now () - logAt >= 30 && out.log) { int64_t m; { std::lock_guard l (lock); m = st.missed; } wchar_t s[200]; swprintf (s, 200, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), slowest %.0f ms, encoder at most %.0f ms behind%ls", packedFrames / (nabbed::now () - logAt), (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore), slowest * 1000, most * 1000, seen ? L", window open" : L""); out.log (s); missedBefore = m; lateBefore = late; most = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0; }
 	{
 		std::vector<Copy> todo; { std::lock_guard l (lock); todo = std::exchange (copies, {}); where = stage.places; st.empty = stage.empty; st.w = stage.w; st.h = stage.h; if (t - fpsAt >= 1) { st.fps = (int)std::lround (frames / (t - fpsAt)); frames = 0; fpsAt = t; } if (roll && roll->file && !*roll->look && nabbed::now () - roll->asked > 1.5) *roll->look = stage.copy (640); for (auto& q : todo) { *q.to = stage.copy (q.w ? q.w : stage.w); SetEvent (q.done); } }
 	}

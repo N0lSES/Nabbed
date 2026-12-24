@@ -6,8 +6,11 @@
 #include <mfidl.h>
 #include <mfobjects.h>
 #include <mftransform.h>
+#include <atomic>
 #include <deque>
 #include <map>
+#include <mutex>
+#include <thread>
 
 namespace nabbed
 {
@@ -19,7 +22,7 @@ class Pack // pictures to H.264
 public:
 	struct Want { int w = 1920, h = 1080, fps = 60, bits = 20000000; };
 	static std::unique_ptr<Pack> make (ID3D11Device*, Want, int skip = 0); // skip: how many ways of doing it have already gone wrong. Null when none are left
-	static std::unique_ptr<Pack> with (ID3D11Device*, Want, IMFTransform*); // this one, and no other
+	static std::unique_ptr<Pack> with (ID3D11Device*, Want, IMFTransform*); static bool careful; // careful: one picture at a time, for a card that mixed them up otherwise
 	~Pack ();
 	std::wstring why; // what went wrong
 	static std::wstring tried; // the ones that wouldn't start
@@ -27,11 +30,13 @@ public:
 	bool card = false; std::wstring name; Bytes sps, pps; // sps, pps: known once the first picture is out
 	bool give (ID3D11Texture2D* picture, int64_t n); // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
 	std::vector<Packet> take (); // what's ready
+	double behind () const { std::lock_guard l (lock); return (double)waiting.size () / want.fps; } // how much it still has to do, in seconds
 	void key () { wantKey = true; } // the next one can start a video
-	bool broken () { if (!bad && given > 90 + made + (int64_t)waiting.size ()) wrong (L"nothing came out", S_OK); return bad; } // (nothing's coming out)
+	bool broken () { size_t n; { std::lock_guard l (lock); n = waiting.size (); } if (!bad && given > 90 + made + (int64_t)n) wrong (L"nothing came out", S_OK); return bad; } // (nothing's coming out)
 private:
 	void wrong (const wchar_t* what, HRESULT); bool start (ID3D11Device*, IMFTransform*); void pump (); bool out (); Com<IMFSample> sample (ID3D11Texture2D*);
-	Want want; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IMFTransform> t; Com<IMFMediaEventGenerator> events; Com<IMFDXGIDeviceManager> manager; std::deque<std::pair<Com<IMFSample>, int64_t>> waiting; int needs = 0; bool bad = false, wantKey = true, own = false; int64_t given = 0, made = 0; DWORD size = 0; std::vector<Packet> ready;
+	Want want; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IMFTransform> t; Com<IMFMediaEventGenerator> events; Com<IMFDXGIDeviceManager> manager; std::deque<std::pair<Com<IMFSample>, int64_t>> waiting; int needs = 0; std::atomic<bool> bad {false}, wantKey {true}, quit {false}; bool own = false, eager = false; public: bool again = false; private: int64_t given = 0, last = -1; std::atomic<int64_t> made {0}; mutable std::mutex lock; std::thread thread; void feed (); // feed: what a card's encoder is looked after by, so it never waits for the next picture to be drawn
+	 DWORD size = 0; std::vector<Packet> ready;
 	Com<ID3D11VideoDevice> vd; Com<ID3D11VideoContext> vc; Com<ID3D11VideoProcessorEnumerator> ve; Com<ID3D11VideoProcessor> vp; struct Slot { Com<ID3D11Texture2D> tex; Com<ID3D11VideoProcessorOutputView> view; }; std::vector<Slot> slots; size_t at = 0; std::map<ID3D11Texture2D*, Com<ID3D11VideoProcessorInputView>> from; Com<ID3D11Texture2D> read;
 };
 

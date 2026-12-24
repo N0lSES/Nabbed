@@ -56,8 +56,9 @@ static bool near_ (uint32_t p, uint32_t q, int by) { for (int k = 0; k < 24; k +
 // gives when it has said so, and the first thing it says is that its format has changed.
 struct Cardlike final : IMFTransform, IMFMediaEventGenerator
 {
-	std::atomic<ULONG> refs {1}; Com<IMFTransform> in; Com<IMFMediaEventQueue> q; Com<IMFAttributes> at; int may = 0, has = 0; bool told = false; std::deque<Com<IMFSample>> ready; DWORD size = 0;
-	explicit Cardlike (IMFTransform* t) { t->AddRef (); in.p = t; MFCreateEventQueue (q.put ()); MFCreateAttributes (at.put (), 4); at->SetUINT32 (MF_TRANSFORM_ASYNC, TRUE); } ~Cardlike () { q->Shutdown (); }
+	std::atomic<ULONG> refs {1}; Com<IMFTransform> in; Com<IMFMediaEventQueue> q; Com<IMFAttributes> at; int may = 0, has = 0; bool told = false; std::deque<Com<IMFSample>> ready; DWORD size = 0; bool uneven = false; std::mutex m; std::deque<Com<IMFSample>> todo; std::atomic<bool> quit {false}; std::thread worker;
+	void work () { CoInitializeEx (nullptr, COINIT_MULTITHREADED); for (int i = 0; !quit;) { Com<IMFSample> s; { std::lock_guard l (m); if (!todo.empty ()) { s = todo.front (); todo.pop_front (); } } if (!s) { Sleep (0); continue; } const double end = now () + (i++ % 2 ? 0.022 : 0.003); while (now () < end) Sleep (1); std::lock_guard l (m); pass (s.p); say (METransformNeedInput); } CoUninitialize (); }
+	explicit Cardlike (IMFTransform* t) { t->AddRef (); in.p = t; MFCreateEventQueue (q.put ()); MFCreateAttributes (at.put (), 4); at->SetUINT32 (MF_TRANSFORM_ASYNC, TRUE); } ~Cardlike () { quit = true; if (worker.joinable ()) worker.join (); q->Shutdown (); }
 	void say (MediaEventType k) { q->QueueEventParamVar (k, GUID_NULL, S_OK, nullptr); (k == METransformNeedInput ? may : has)++; }
 	HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** o) override { if (id == __uuidof (IUnknown) || id == __uuidof (IMFTransform)) *o = (IMFTransform*)this; else if (id == __uuidof (IMFMediaEventGenerator)) *o = (IMFMediaEventGenerator*)this; else if (id == __uuidof (ICodecAPI)) return in->QueryInterface (id, o); else { *o = nullptr; return E_NOINTERFACE; } AddRef (); return S_OK; }
 	ULONG STDMETHODCALLTYPE AddRef () override { return ++refs; } ULONG STDMETHODCALLTYPE Release () override { const ULONG n = --refs; if (!n) delete this; return n; }
@@ -70,15 +71,23 @@ struct Cardlike final : IMFTransform, IMFMediaEventGenerator
 	HRESULT STDMETHODCALLTYPE ProcessMessage (MFT_MESSAGE_TYPE m, ULONG_PTR p) override { const HRESULT h = in->ProcessMessage (m, p); if (m == MFT_MESSAGE_NOTIFY_START_OF_STREAM) { say (METransformNeedInput); say (METransformNeedInput); } return h; }
 	HRESULT STDMETHODCALLTYPE ProcessInput (DWORD a, IMFSample* s, DWORD f) override
 	{
-		if (!may) return MF_E_NOTACCEPTING; may--; const HRESULT h = in->ProcessInput (a, s, f); if (FAILED (h)) return h;
-		for (;;) { Com<IMFSample> o; Com<IMFMediaBuffer> b; MFCreateSample (o.put ()); MFCreateMemoryBuffer (std::max<DWORD> (size, 640 * 360 * 2), b.put ()); o->AddBuffer (b.p); MFT_OUTPUT_DATA_BUFFER d {}; d.pSample = o.p; DWORD st = 0; if (FAILED (in->ProcessOutput (0, 1, &d, &st))) break; if (!told && ready.empty ()) say (METransformHaveOutput); ready.push_back (o); say (METransformHaveOutput); } say (METransformNeedInput); return S_OK;
+		std::lock_guard l (m); if (!may) return MF_E_NOTACCEPTING; may--; (void)a; (void)f; if (uneven) { Com<IMFSample> k; s->AddRef (); k.p = s; todo.push_back (std::move (k)); return S_OK; } const HRESULT h = pass (s); if (SUCCEEDED (h)) say (METransformNeedInput); return h;
 	}
-	HRESULT STDMETHODCALLTYPE ProcessOutput (DWORD, DWORD, MFT_OUTPUT_DATA_BUFFER* b, DWORD*) override { if (!has) return E_UNEXPECTED; has--; if (!told) { told = true; b->dwStatus = MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE; return MF_E_TRANSFORM_STREAM_CHANGE; } if (ready.empty ()) return E_UNEXPECTED; b->pSample = ready.front ().p; b->pSample->AddRef (); ready.pop_front (); return S_OK; }
+	HRESULT pass (IMFSample* s)
+	{
+		const HRESULT h = in->ProcessInput (0, s, 0); if (FAILED (h)) return h;
+		for (;;) { Com<IMFSample> o; Com<IMFMediaBuffer> b; MFCreateSample (o.put ()); MFCreateMemoryBuffer (std::max<DWORD> (size, 640 * 360 * 2), b.put ()); o->AddBuffer (b.p); MFT_OUTPUT_DATA_BUFFER d {}; d.pSample = o.p; DWORD st = 0; if (FAILED (in->ProcessOutput (0, 1, &d, &st))) break; if (!told && ready.empty ()) say (METransformHaveOutput); ready.push_back (o); say (METransformHaveOutput); } return S_OK;
+	}
+	HRESULT STDMETHODCALLTYPE ProcessOutput (DWORD, DWORD, MFT_OUTPUT_DATA_BUFFER* b, DWORD*) override { std::lock_guard l (m); if (!has) return E_UNEXPECTED; has--; if (!told) { told = true; b->dwStatus = MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE; return MF_E_TRANSFORM_STREAM_CHANGE; } if (ready.empty ()) return E_UNEXPECTED; b->pSample = ready.front ().p; b->pSample->AddRef (); ready.pop_front (); return S_OK; }
 };
-static void cardlike ()
+static void cardlike (bool uneven)
 {
-	Stage s; if (!s.start (640, 360)) return; IMFActivate** a = nullptr; UINT32 n = 0; const MFT_REGISTER_TYPE_INFO o {MFMediaType_Video, MFVideoFormat_H264}; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SYNCMFT, nullptr, &o, &a, &n)) || !n) return; Com<IMFTransform> t; a[0]->ActivateObject (__uuidof (IMFTransform), t.out ()); if (!t) return; Com<IMFTransform> c; c.p = new Cardlike (t.p); auto e = Pack::with (s.dev.p, {640, 360, 30, 4000000}, c.p); IS (e != nullptr); if (!e) return; std::vector<Packet> v;
-	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); IS (e->give (p.p, i)); for (auto& x : e->take ()) v.push_back (x); } for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out, the first at %lld%s. %s\n", v.size (), v.empty () ? -1LL : (long long)v[0].at, !v.empty () && v[0].key ? ", complete" : "", utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
+	Stage s; if (!s.start (640, 360)) return; IMFActivate** a = nullptr; UINT32 n = 0; const MFT_REGISTER_TYPE_INFO o {MFMediaType_Video, MFVideoFormat_H264}; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SYNCMFT, nullptr, &o, &a, &n)) || !n) return; Com<IMFTransform> t; a[0]->ActivateObject (__uuidof (IMFTransform), t.out ()); if (!t) return; Com<IMFTransform> c; auto* const like = new Cardlike (t.p); c.p = like; if (uneven) { like->uneven = true; like->worker = std::thread ([like] { like->work (); }); } auto e = Pack::with (s.dev.p, {640, 360, 30, 4000000}, c.p); IS (e != nullptr); if (!e) return; std::vector<Packet> v;
+	if (uneven) // sometimes quick, sometimes slower than a picture lasts, and quick enough on the whole
+	{
+		std::vector<Com<ID3D11Texture2D>> two; for (int i = 0; i < 2; i++) two.push_back (painted (s, i)); int lost = 0; double behind = 0; const double from = now (); for (int i = 0; i < 240; i++) { while (now () < from + i / 60.0) Sleep (1); lost += !e->give (two[(size_t)i % 2].p, i); behind = std::max (behind, e->behind ()); for (auto& x : e->take ()) v.push_back (x); } Sleep (400); for (auto& x : e->take ()) v.push_back (x); printf ("an uneven one: %d of 240 lost, %zu came out, at most %.0f ms behind. %s\n", lost, v.size (), behind * 1000, utf8 (e->why).c_str ()); IS (lost == 0 && v.size () >= 236 && !e->broken ()); return;
+	}
+	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); for (int k = 0; !e->give (p.p, i) && k < 200; k++) Sleep (5); for (auto& x : e->take ()) v.push_back (x); } Sleep (300); for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out, the first at %lld%s. %s\n", v.size (), v.empty () ? -1LL : (long long)v[0].at, !v.empty () && v[0].key ? ", complete" : "", utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
 }
 // Five sounds, each a note of its own: does each come back in its own place?
 static int noteOf (const std::vector<int16_t>& q) { int n = 0; for (size_t i = 1; i < q.size () / 2; i++) n += (q[i * 2] >= 0) != (q[i * 2 - 2] >= 0); return q.empty () ? 0 : (int)std::lround (n * 24000.0 / ((double)q.size () / 2)); }
@@ -125,5 +134,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { cardlike (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

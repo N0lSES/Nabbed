@@ -195,7 +195,7 @@ private:
 	{
 		const auto s = engine->status (); if (s.recording != (dot != nullptr)) { if (dot) { dot->close (); dot = nullptr; PostMessageW (hwnd, REAP, 0, 0); } else if (store.set.tell && !testing) { dot = own (std::make_unique<Dot> ()); if (!dot->show (spotFor (engine->game ().h))) dot = nullptr; } } if (dot) dot->say (s.paused ? L"Paused" : clockOf (s.recorded));
 		if (!web::isOpen () || IsIconic (web::window ())) return; json l = json::array (); for (int i = 0; i < CHANNELS; i++) l.push_back (std::round (engine->sound ().level (i) * 1000) / 1000);
-		web::send ({{"t", "beat"}, {"levels", l}, {"on", s.on}, {"card", s.card}, {"recording", s.recording}, {"paused", s.paused}, {"recorded", s.recorded}, {"held", s.held}, {"fps", s.fps}, {"missed", s.missed}, {"memory", s.memory}, {"game", utf8 (s.game)}, {"empty", s.empty}, {"problem", utf8 (s.problem)}, {"w", s.w}, {"h", s.h}});
+		web::send ({{"t", "beat"}, {"levels", l}, {"on", s.on}, {"card", s.card}, {"recording", s.recording}, {"paused", s.paused}, {"recorded", s.recorded}, {"held", s.held}, {"fps", s.fps}, {"missed", s.missed}, {"all", s.all}, {"memory", s.memory}, {"game", utf8 (s.game)}, {"empty", s.empty}, {"problem", utf8 (s.problem)}, {"w", s.w}, {"h", s.h}});
 	}
 	void lists () const // what a source could be
 	{
