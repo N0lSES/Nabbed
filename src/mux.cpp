@@ -177,8 +177,8 @@ bool jump (FILE* f, uint64_t to)
 }
 std::vector<Heard> soundsIn (FILE* f)
 {
-	Bytes m; for (uint64_t at = 0;;) { uint8_t h[16]; if (!jump (f, at) || fread (h, 1, 8, f) != 8) return {}; const In b {h, 16}; uint64_t k = b.u32 (0); size_t head = 8; if (k == 1) { if (fread (h + 8, 1, 8, f) != 8) return {}; k = b.u64 (8); head = 16; } if (k < head) return {}; if (!memcmp (h + 4, "moov", 4)) { if (k > 400000000) return {}; m.resize ((size_t)k - head); if (fread (m.data (), 1, m.size (), f) != m.size ()) return {}; break; } at += k; }
-	std::vector<Heard> all; const In moov {m.data (), m.size ()};
+	Bytes m; uint64_t after = 0; for (uint64_t at = 0;;) { uint8_t h[16]; if (!jump (f, at) || fread (h, 1, 8, f) != 8) return {}; const In b {h, 16}; uint64_t k = b.u32 (0); size_t head = 8; if (k == 1) { if (fread (h + 8, 1, 8, f) != 8) return {}; k = b.u64 (8); head = 16; } if (k < head) return {}; if (!memcmp (h + 4, "moov", 4)) { if (k > 400000000) return {}; m.resize ((size_t)k - head); if (fread (m.data (), 1, m.size (), f) != m.size ()) return {}; after = at + k; break; } at += k; }
+	std::vector<Heard> all; std::vector<uint32_t> ids; const In moov {m.data (), m.size ()};
 	for (size_t t = 0;; t++)
 	{
 		const In trak = moov.find ("trak", t); if (!trak) break; const In media = trak.find ("mdia"), kind = media.find ("hdlr"), rate = media.find ("mdhd"), table = media.find ("minf").find ("stbl"); if (kind.n < 25 || memcmp (kind.d + 8, "soun", 4)) continue;
@@ -186,7 +186,23 @@ std::vector<Heard> soundsIn (FILE* f)
 		Heard h; h.name.assign ((const char*)kind.d + 24, strnlen ((const char*)kind.d + 24, kind.n - 24)); for (size_t i = 4; i + 2 < what.n;) { const uint8_t tag = what.d[i++]; size_t len = 0; while (i < what.n) { const uint8_t b = what.d[i++]; len = len << 7 | (b & 127); if (!(b & 128)) break; } if (tag == 3) i += 3; else if (tag == 4) i += 13; else { if (tag == 5 && len && len <= what.n - i) h.aac.assign (what.d + i, what.d + i + len); break; } } if (h.aac.empty ()) return {};
 		const uint32_t same = sizes.u32 (4), many = sizes.u32 (8), chunks = (far ? far : near_).u32 (4), runs = sets.u32 (4), times = lasts.u32 (4); if ((!same && sizes.n < 12 + (size_t)many * 4) || many > 100000000) return {}; h.pieces.reserve (many); uint32_t run = 0, time = 0, left = lasts.u32 (8); int64_t when = 0;
 		for (uint32_t c = 0; c < chunks && h.pieces.size () < many; c++) { while (run + 1 < runs && sets.u32 (8 + (size_t)(run + 1) * 12) <= c + 1) run++; uint64_t at = far ? far.u64 (8 + (size_t)c * 8) : near_.u32 (8 + (size_t)c * 4); for (uint32_t k = sets.u32 (12 + (size_t)run * 12); k && h.pieces.size () < many; k--) { const uint32_t z = same ? same : sizes.u32 (12 + h.pieces.size () * 4); h.pieces.push_back ({at, z, when}); at += z; while (!left && time + 1 < times) left = lasts.u32 (8 + (size_t)++time * 8); when += lasts.u32 (12 + (size_t)time * 8); if (left) left--; } }
-		if (h.pieces.size () != many) return {}; all.push_back (std::move (h));
+		if (h.pieces.size () != many) return {};
+		const In id = trak.find ("tkhd"); ids.push_back (id ? id.u32 (id.d[0] ? 20 : 12) : 0); all.push_back (std::move (h));
+	}
+	if (all.empty () || !moov.find ("mvex")) return all;
+	for (uint64_t at = after;;) // it was never finished (a crash): what's in it is said a piece at a time
+	{
+		uint8_t b[8]; if (!jump (f, at) || fread (b, 1, 8, f) != 8) break; const uint64_t k = In {b, 8}.u32 (0); if (k < 8) break;
+		if (!memcmp (b + 4, "moof", 4) && k < 100000000)
+		{
+			Bytes d ((size_t)k - 8); if (fread (d.data (), 1, d.size (), f) != d.size ()) break; const In moof {d.data (), d.size ()};
+			for (size_t t = 0;; t++)
+			{
+				const In part = moof.find ("traf", t), head = part.find ("tfhd"), from = part.find ("tfdt"), run = part.find ("trun"); if (!part) break; if (!head || !from || !run || (run.u32 (0) & 0xFFFFFF) != 0x701 || from.d[0] != 1) continue;
+				for (size_t i = 0; i < all.size (); i++) if (ids[i] == head.u32 (4)) { uint64_t a = at + run.u32 (8); int64_t when = (int64_t)from.u64 (4); const uint32_t many = run.u32 (4); if (run.n < 12 + (size_t)many * 12) break; for (uint32_t q = 0; q < many; q++) { const uint32_t z = run.u32 (16 + (size_t)q * 12); all[i].pieces.push_back ({a, z, when}); a += z; when += run.u32 (12 + (size_t)q * 12); } }
+			}
+		}
+		at += k;
 	}
 	return all;
 }
