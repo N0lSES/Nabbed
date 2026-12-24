@@ -1,0 +1,89 @@
+#include "stage.h"
+#include "image.h"
+#include <atomic>
+#include <d3d10.h>
+
+namespace nabbed
+{
+double now () { static const double f = [] { LARGE_INTEGER n; QueryPerformanceFrequency (&n); return (double)n.QuadPart; } (); static const int64_t from = [] { LARGE_INTEGER n; QueryPerformanceCounter (&n); return n.QuadPart; } (); LARGE_INTEGER n; QueryPerformanceCounter (&n); return (double)(n.QuadPart - from) / f; }
+Area fitInside (const Area& b, double shape, double canvas)
+{
+	if (shape <= 0 || b.w <= 0 || b.h <= 0) return b; const double is = b.w / b.h * canvas; Area r = b; if (shape > is) { r.h = b.w * canvas / shape; r.y += (b.h - r.h) / 2; } else { r.w = b.h * shape / canvas; r.x += (b.w - r.w) / 2; } return r;
+}
+HWND findWindow (const std::string& t)
+{
+	const auto bar = t.find ('|'); const std::wstring path = wide (t.substr (0, bar)), title = bar == std::string::npos ? L"" : wide (t.substr (bar + 1)); HWND near_ = nullptr; for (const auto& w : windows ()) if (_wcsicmp (w.path.c_str (), path.c_str ()) == 0) { if (w.title == title) return w.h; if (!near_) near_ = w.h; } return near_;
+}
+
+bool Stage::start (int a, int b)
+{
+	for (const auto t : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP}) for (const UINT f : {(UINT)D3D11_CREATE_DEVICE_VIDEO_SUPPORT, 0u}) if (!dev && SUCCEEDED (D3D11CreateDevice (nullptr, t, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | f, nullptr, 0, D3D11_SDK_VERSION, dev.put (), nullptr, ctx.put ()))) warp = t == D3D_DRIVER_TYPE_WARP;
+	if (!dev) return false; Com<ID3D10Multithread> m; if (SUCCEEDED (dev.as (m))) m->SetMultithreadProtected (TRUE);
+	Com<IDXGIDevice> g; Com<ID2D1Factory1> f; Com<ID2D1Device> d; if (FAILED (dev.as (g)) || FAILED (Ui::get ().d2d.as (f)) || FAILED (f->CreateDevice (g.p, d.put ())) || FAILED (d->CreateDeviceContext (D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2.put ()))) return false;
+	g->SetGPUThreadPriority (7); // (what OBS does too: a game that uses all of the card would leave nothing for this otherwise)
+	d2->SetTextAntialiasMode (D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); return size (a, b);
+}
+Com<ID2D1Bitmap1> Stage::wrap (ID3D11Texture2D* t, bool target)
+{
+	Com<ID2D1Bitmap1> b; Com<IDXGISurface> s; if (!t || FAILED (t->QueryInterface (__uuidof (IDXGISurface), s.out ()))) return b; D2D1_BITMAP_PROPERTIES1 p {}; p.pixelFormat = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}; p.dpiX = p.dpiY = 96; p.bitmapOptions = target ? D2D1_BITMAP_OPTIONS_TARGET : D2D1_BITMAP_OPTIONS_NONE; d2->CreateBitmapFromDxgiSurface (s.p, &p, b.put ()); return b;
+}
+Com<ID2D1Bitmap1> Stage::made (const Image& i)
+{
+	Com<ID2D1Bitmap1> b; if (!i) return b; Image q = i; for (auto& p : q.px) { const uint32_t a = p >> 24; if (a < 255) { const auto m = [&] (int k) { return ((p >> k) & 255) * a / 255 << k; }; p = a << 24 | m (16) | m (8) | m (0); } }
+	D2D1_BITMAP_PROPERTIES1 p {}; p.pixelFormat = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}; p.dpiX = p.dpiY = 96; d2->CreateBitmap ({(UINT32)i.w, (UINT32)i.h}, q.px.data (), (UINT32)i.w * 4, &p, b.put ()); return b;
+}
+bool Stage::size (int a, int b)
+{
+	d2->SetTarget (nullptr); whole = {}; tex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	return SUCCEEDED (dev->CreateTexture2D (&d, nullptr, tex.put ())) && (whole = wrap (tex.p, true));
+}
+void Stage::rest () { live.clear (); }
+void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
+{
+	l.used = true; const auto& k = s.kind;
+	if (k == "game" || k == "window" || k == "screen")
+	{
+		HWND want = nullptr; HMONITOR on = nullptr; if (k == "game") { if (game && (s.target.empty () || _wcsicmp (wide (s.target).c_str (), game.path.c_str ()) == 0)) want = game.h; } else if (t >= l.tryAt || l.grab) { if (k == "window") { want = l.grab && IsWindow (l.of) ? l.of : t >= l.tryAt ? findWindow (s.target) : nullptr; } else { if (t - monsAt > 1) { mons = screens (); monsAt = t; } for (const auto& m : mons) if (!on || utf8 (m.device) == s.target) on = m.h; } }
+		if (l.grab && (l.grab->over || (k == "screen" ? on != l.mon : want != l.of))) { l.grab.reset (); l.bmp = {}; l.from = nullptr; l.shape = 0; l.mon = nullptr; }
+		if (!l.grab) { l.of = want; l.mon = on; if ((want || on) && t >= l.tryAt) { l.tryAt = t + 1; l.grab = want ? grabWindow (dev.p, want, pointer) : grabScreen (dev.p, on, pointer); l.gotAt = t; } if (!l.grab) return; }
+		if (l.grab->look ()) { l.gotAt = t; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; }
+		else if (k == "game" && !l.from && !l.mon && t - l.gotAt > 2 && GetForegroundWindow () == want) { l.mon = MonitorFromWindow (want, MONITOR_DEFAULTTONEAREST); l.grab = grabScreen (dev.p, l.mon, pointer); l.gotAt = t; } // (some that take the whole screen over can only be seen that way)
+	}
+	else if (k == "camera") { if (!l.cam || (l.cam->over () && t >= l.tryAt)) { l.tryAt = t + 5; l.cam = std::make_unique<Camera> (wide (s.target)); } if (l.cam->look (l.still)) { if (l.bmp && l.bmp->GetPixelSize ().width == (UINT32)l.still.w && l.bmp->GetPixelSize ().height == (UINT32)l.still.h) l.bmp->CopyFromMemory (nullptr, l.still.px.data (), (UINT32)l.still.w * 4); else l.bmp = made (l.still); l.shape = (double)l.still.w / l.still.h; } }
+	else if (k == "picture") { if (!l.bmp && t >= l.tryAt) { l.tryAt = t + 5; const Image i = decode (readFile (wide (s.target)), true); if (i && i.w <= 8192 && i.h <= 8192) { l.bmp = made (i); l.shape = (double)i.w / i.h; } } }
+}
+struct Song // asked for somewhere else, as Windows can take its time
+{
+	std::mutex lock; Playing now; std::atomic<bool> busy {false}; double at = -9;
+	Playing get (double t) { if (t - at > 2 && !busy.exchange (true)) { at = t; std::thread ([this] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); auto p = playing (); { std::lock_guard l (lock); now = std::move (p); } busy = false; CoUninitialize (); }).detach (); } std::lock_guard l (lock); return now; }
+};
+void Stage::draw (const Game& game, bool pointer)
+{
+	static Song& song = *new Song; const double t = now (); for (auto& [id, l] : live) l.used = false;
+	for (const auto& s : scene.has) if (s.shown) { auto& l = live[s.id]; if (l.kind != s.kind || l.target != s.target) { l = {}; l.kind = s.kind; l.target = s.target; } see (l, s, game, pointer, t); } std::erase_if (live, [] (const auto& x) { return !x.second.used; });
+	places.clear (); empty = true; d2->SetTarget (whole.p); d2->BeginDraw (); const D2D1_COLOR_F black {0, 0, 0, 1}; d2->Clear (&black); const Canvas c (d2.p); const double shape = (double)w / h;
+	for (auto i = scene.has.rbegin (); i != scene.has.rend (); ++i)
+	{
+		const Source& s = *i; if (!s.shown) continue; Live& l = live[s.id]; const Area box {s.x, s.y, s.w, s.h}; const auto px = [&] (const Area& a) { return D2D1_RECT_F {(float)(a.x * w), (float)(a.y * h), (float)((a.x + a.w) * w), (float)((a.y + a.h) * h)}; };
+		if (l.bmp) { const Area a = fitInside (box, l.shape, shape); const auto r = px (a); const auto z = l.bmp->GetPixelSize (); const bool same = std::abs (r.right - r.left - (float)z.width) < 1 && std::abs (r.bottom - r.top - (float)z.height) < 1; d2->DrawBitmap (l.bmp.p, &r, 1, same ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr); places[s.id] = a; empty = false; }
+		else if (s.kind == "words" && !s.target.empty ())
+		{
+			const auto r = px (box); const std::wstring words = wide (s.target); float f = (r.bottom - r.top) * 0.6f; const float room = r.right - r.left, is = c.width (words, f, false, true); if (is > room * 0.96f && is > 0) f *= room * 0.96f / is; c.text (words, r, std::max (4.f, std::floor (f)), colour::text, false, Side::middle, true); places[s.id] = box; empty = false;
+		}
+		else if (s.kind == "music")
+		{
+			const Playing p = song.get (t); places[s.id] = box; if (!p.on) continue; const auto r = px (box); const float hh = r.bottom - r.top, f = std::floor (hh * 0.27f), pad = hh * 0.24f, want = std::max (c.width (p.title, f, true), c.width (p.artist, f)) + pad * 3, right = std::min (r.right, r.left + want);
+			c.fill ({r.left, r.top, right, r.bottom}, colour::bg, 0.9f); c.fill (rect (r.left + pad, r.top + pad, std::max (2.f, hh * 0.06f), hh - pad * 2), colour::red); c.text (p.title, {r.left + pad * 2, r.top + hh * 0.14f, right - pad / 2, r.top + hh * 0.5f}, f, colour::text, true); c.text (p.artist, {r.left + pad * 2, r.top + hh * 0.5f, right - pad / 2, r.top + hh * 0.86f}, f, 0xB4B4B0); empty = false;
+		}
+		else places[s.id] = box;
+	}
+	d2->EndDraw (); d2->SetTarget (nullptr);
+}
+Image Stage::copy (int to)
+{
+	to = std::clamp (to, 2, w); const int th = std::max (2, (int)((int64_t)h * to / w)); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)to; d.Height = (UINT)th; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; Com<ID3D11Texture2D> a, b; if (FAILED (dev->CreateTexture2D (&d, nullptr, a.put ()))) return {};
+	{ const auto k = wrap (a.p, true); if (!k) return {}; d2->SetTarget (k.p); d2->BeginDraw (); const D2D1_RECT_F r {0, 0, (float)to, (float)th}; d2->DrawBitmap (whole.p, &r, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr); const HRESULT hr = d2->EndDraw (); d2->SetTarget (nullptr); if (FAILED (hr)) return {}; }
+	d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED (dev->CreateTexture2D (&d, nullptr, b.put ()))) return {}; ctx->CopyResource (b.p, a.p); D3D11_MAPPED_SUBRESOURCE m {}; if (FAILED (ctx->Map (b.p, 0, D3D11_MAP_READ, 0, &m))) return {};
+	Image i (to, th); for (int y = 0; y < th; y++) { const auto* p = (const uint32_t*)((const char*)m.pData + (size_t)y * m.RowPitch); for (int x = 0; x < to; x++) i.at (x, y) = p[x] | 0xFF000000u; } ctx->Unmap (b.p, 0); return i;
+}
+} // namespace nabbed

@@ -1,0 +1,48 @@
+// Where pictures come from: a window, a screen or a camera, and which window is a game. Games are never touched: Windows
+// is asked what their window looks like, and nothing more.
+#pragma once
+#include "base.h"
+#include <d3d11.h>
+#include <atomic>
+#include <mutex>
+#include <thread>
+
+namespace nabbed
+{
+class Grab // something on the screen, as it changes
+{
+public:
+	virtual ~Grab () = default;
+	virtual bool look () = 0; // true: there's a new picture
+	Com<ID3D11Texture2D> tex; int w = 0, h = 0; bool over = false; // over: it's gone
+};
+std::unique_ptr<Grab> grabWindow (ID3D11Device*, HWND, bool pointer);
+std::unique_ptr<Grab> grabScreen (ID3D11Device*, HMONITOR, bool pointer);
+// Windows' own way of doing it (capture_win.cpp). Null where it can't
+std::unique_ptr<Grab> winGrab (ID3D11Device*, HWND, HMONITOR, bool pointer);
+
+struct Screen { std::wstring device, name; Box box; HMONITOR h = nullptr; bool main = false; };
+std::vector<Screen> screens ();
+struct Window { HWND h = nullptr; DWORD pid = 0; std::wstring title, path, name; }; // path: its program. name: what to call it
+std::vector<Window> windows (); // front to back, without Windows' own
+Window windowOf (HWND);
+
+struct Game { HWND h = nullptr; DWORD pid = 0; std::wstring path, name; explicit operator bool () const { return h != nullptr; } bool operator== (const Game&) const = default; };
+bool looksLikeGame (const std::wstring& path); // by where it's installed
+std::wstring gameName (const std::wstring& path, const std::wstring& title, const std::wstring& described);
+Game findGame (const Game& now, const std::vector<std::wstring>& also); // also: programs that count as games. The one being watched stays until it's closed or another is in front
+
+class Camera
+{
+public:
+	struct Which { std::wstring id, name; }; static std::vector<Which> all ();
+	explicit Camera (std::wstring id); ~Camera ();
+	bool look (Image&); // true: a new picture
+	bool over () const { return gone; }
+private:
+	std::wstring id; std::mutex lock; Image now; bool fresh = false; std::atomic<bool> quit {false}, gone {false}; std::thread thread;
+};
+
+struct Playing { std::wstring title, artist; bool on = false; bool operator== (const Playing&) const = default; };
+Playing playing (); // what Nabbit or any other player says is on. It may take a moment
+} // namespace nabbed
