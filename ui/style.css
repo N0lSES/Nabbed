@@ -93,8 +93,8 @@ header.low button { height: 34px; padding: 0 14px; }
 #live { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--panel); }
 #hole { background: #000; }
 #latest { width: 320px; padding: 18px 20px; gap: 14px; background: var(--bg); overflow: hidden; }
-#newest { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: hidden; }
-#newest button { flex: none; display: flex; gap: 12px; height: auto; padding: 0; border: 0; text-align: left; font-weight: 400; }
+#newest { flex: 1; display: flex; flex-flow: column wrap; align-content: flex-start; gap: 14px 40px; min-height: 0; overflow: hidden; } #newest + .space { display: none; }
+#newest button { flex: none; width: 100%; display: flex; gap: 12px; height: auto; padding: 0; border: 0; text-align: left; font-weight: 400; }
 #newest img { flex: none; width: 132px; height: 82px; object-fit: cover; background: var(--panel); outline: 1px solid var(--line); outline-offset: -1px; }
 #newest button:hover { background: none; } #newest button:hover img { outline-color: var(--strong); }
 #newest span { min-width: 0; line-height: 1.6; } #newest b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -153,7 +153,7 @@ header.low button { height: 34px; padding: 0 14px; }
 .clip b { display: block; margin-top: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clip .small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; padding: 6px; border: 0; background: rgb(12 12 12 / .85); opacity: 0; } .star svg { display: block; width: 22px; height: 22px; fill: none; stroke: var(--text); stroke-width: 1.7; stroke-linejoin: round; } .clip:hover .star, .star:focus-visible, .star.lit { opacity: 1; } .star.lit svg { fill: var(--red); stroke: var(--red); }
-#one { width: 330px; } #big { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--bg); } #name { width: 100%; padding: 0 10px !important; margin: 0; font-weight: 700 !important; font-size: 15px !important; border-color: transparent !important; } #name:hover, #name:focus { border-color: var(--strong) !important; }
+#one { width: 330px; } #big { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--bg); } #name { width: calc(100% + 11px); flex: none; margin-left: -11px !important; padding: 0 10px !important; margin: 0; font-weight: 700 !important; font-size: 15px !important; border-color: transparent !important; } #name:hover, #name:focus { border-color: var(--strong) !important; }
 #one .two button { height: 40px; }
 
 /* Trimming */
@@ -166,6 +166,6 @@ header.low button { height: 34px; padding: 0 14px; }
 #about, #loudhelp { margin: 0; line-height: 1.6; }
 #progress .meter { flex: 1; height: 10px; margin: 0; } #progress .meter i { background: var(--red); }
 #mic { max-width: 250px; } .small input[type=range] { display: block; width: 100%; } #roomlabel { display: block; margin-bottom: 8px; color: var(--text); }
-@media (max-width: 1240px) { #docks { grid-template-columns: 170px 250px minmax(0, 1fr) 260px; } #latest { width: 260px; } #newest img { width: 104px; height: 65px; } #clips nav { width: 180px; } aside, #one { width: 290px; } }
+@media (max-width: 1240px) { #nab { font-size: 12px; } #nab span { font-size: 11px; } #docks { grid-template-columns: 170px 250px minmax(0, 1fr) 260px; } #latest { width: 260px; } #newest img { width: 104px; height: 65px; } #clips nav { width: 180px; } aside, #one { width: 290px; } }
 @media (max-height: 760px) { #docks { height: 224px; } }
 @media (prefers-reduced-motion: no-preference) { .level i { transition: width .09s linear; } }
