@@ -11,6 +11,7 @@ struct Source
 {
 	std::string id, kind, target, name; // kind: game, window, screen, camera, picture, words, music. target: which one, or the words
 	double x = 0, y = 0, w = 1, h = 1; bool shown = true; // parts of the whole picture
+	bool locked = false; double left = 0, top = 0, right = 0, bottom = 0; // locked: it can't be moved by accident. The rest: how much of each side is cut off
 	bool operator== (const Source&) const = default;
 };
 struct Scene { std::string name; std::vector<Source> has; bool operator== (const Scene&) const = default; }; // the first is in front
@@ -22,7 +23,7 @@ class Stage // everything here happens on one thread
 public:
 	bool start (int w, int h); // false: no graphics at all
 	bool size (int w, int h);
-	void set (const Scene& s) { scene = s; }
+	void set (const Scene& s, bool fade); // fade: from what's there now
 	void draw (const Game&, bool pointer); // onto the picture
 	ID3D11Texture2D* picture () const { return tex.p; }
 	Image copy (int w); // as it is now. w: how wide
@@ -35,7 +36,7 @@ public:
 private:
 	struct Live { std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
 	void see (Live&, const Source&, const Game&, bool pointer, double now); Com<ID2D1Bitmap1> wrap (ID3D11Texture2D*, bool target = false); Com<ID2D1Bitmap1> made (const Image&);
-	std::vector<Screen> mons; double monsAt = -9; Scene scene; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
+	std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
 };
 double now (); // seconds, for as long as the program runs
 HWND findWindow (const std::string& target); // "its program|its title": the title may have changed since

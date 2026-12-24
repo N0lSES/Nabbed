@@ -17,7 +17,7 @@ Channel channelOf (std::wstring e)
 {
 	for (auto& c : e) c = (wchar_t)towlower (c); if (const auto p = e.find_last_of (L"\\/"); p != std::wstring::npos) e.erase (0, p + 1); if (e.size () > 4 && e.ends_with (L".exe")) e.resize (e.size () - 4);
 	static const std::set<std::wstring> chat {L"discord", L"discordptb", L"discordcanary", L"vesktop", L"ts3client_win64", L"ts3client_win32", L"teamspeak", L"mumble", L"ms-teams", L"teams", L"zoom", L"skype", L"guilded", L"element", L"signal", L"telegram", L"whatsapp"}, music {L"nabbit", L"spotify", L"foobar2000", L"musicbee", L"winamp", L"aimp", L"itunes", L"applemusic", L"tidal", L"deezer", L"amazon music", L"youtube music", L"cider", L"strawberry"};
-	return chat.count (e) ? CHAT : music.count (e) ? MUSIC : GAME;
+	return chat.count (e) ? CHAT : music.count (e) ? MUSIC : DESKTOP;
 }
 
 void Pool::add (int64_t at, const int16_t* d, size_t n)
@@ -40,7 +40,7 @@ struct Answer final : IActivateAudioInterfaceCompletionHandler, IAgileObject
 };
 struct Listener::Ear
 {
-	DWORD pid = 0; Channel to = GAME; bool mic = false, all = false; std::wstring id; Com<IAudioClient> client; Com<IAudioCaptureClient> in; int64_t at = -1; double tryAt = 0; HRESULT why = S_OK; std::vector<int16_t> hush;
+	DWORD pid = 0; Channel to = DESKTOP; bool mic = false, all = false; std::wstring id; Com<IAudioClient> client; Com<IAudioCaptureClient> in; int64_t at = -1; double tryAt = 0; HRESULT why = S_OK; std::vector<int16_t> hush;
 	bool open ()
 	{
 		client = {}; in = {}; at = -1; const WAVEFORMATEX f {WAVE_FORMAT_PCM, 2, 48000, 192000, 4, 16, 0}; const DWORD any = 0x80000000 | 0x08000000; // (Windows changes it into this whatever it is)
@@ -90,11 +90,12 @@ void Listener::look () // who there is to listen to now
 	have ([&] (Ear& e) { return e.mic && e.id == id; }, [&] { auto e = std::make_unique<Ear> (); e->mic = true; e->to = MIC; e->id = id; return e; });
 	if (each)
 	{
-		const auto all = programs (); const auto who = sounding (); const DWORD me = GetCurrentProcessId (), game = gamePid; const auto under = [&] (DWORD p, auto is) { for (int i = 0; i < 32 && p; i++) { if (is (p)) return true; const auto a = all.find (p); if (a == all.end () || a->second.first == p) break; p = a->second.first; } return false; };
+		const auto all = programs (); const auto who = sounding (); const DWORD me = GetCurrentProcessId (); const auto under = [&] (DWORD p, auto is) { for (int i = 0; i < 32 && p; i++) { if (is (p)) return true; const auto a = all.find (p); if (a == all.end () || a->second.first == p) break; p = a->second.first; } return false; };
 		for (const DWORD p : who)
 		{
-			const auto a = all.find (p); if (a == all.end () || under (p, [&] (DWORD q) { return q == me; }) ) continue; const bool its = game && under (p, [&] (DWORD q) { return q == game; }); if (under (a->second.first, [&] (DWORD q) { return who.count (q) != 0 && (!its || under (q, [&] (DWORD z) { return z == game; })); })) continue; // (one that's already heard through what started it. The shop a game was started from doesn't count: it isn't listened to)
-			Channel c = channelOf (a->second.second); if (game) { if (its) c = GAME; else if (c == GAME) continue; }
+			const auto a = all.find (p); if (a == all.end () || _wcsicmp (a->second.second.c_str (), L"explorer.exe") == 0 || under (p, [&] (DWORD q) { return q == me; })) continue; // (nearly everything was started by Explorer, so listening to it would put it all in one place)
+			if (under (a->second.first, [&] (DWORD q) { const auto i = all.find (q); return who.count (q) != 0 && i != all.end () && _wcsicmp (i->second.second.c_str (), L"explorer.exe") != 0; })) continue; // (one that's already heard through what started it)
+			const Channel c = channelOf (a->second.second);
 			have ([&] (Ear& e) { return e.pid == p && e.to == c; }, [&] { auto e = std::make_unique<Ear> (); e->pid = p; e->to = c; return e; });
 		}
 	}

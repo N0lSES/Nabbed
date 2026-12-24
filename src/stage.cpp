@@ -36,8 +36,12 @@ Com<ID2D1Bitmap1> Stage::made (const Image& i)
 }
 bool Stage::size (int a, int b)
 {
-	d2->SetTarget (nullptr); whole = {}; tex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	d2->SetTarget (nullptr); whole = {}; tex = {}; before = {}; beforeTex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	return SUCCEEDED (dev->CreateTexture2D (&d, nullptr, tex.put ())) && (whole = wrap (tex.p, true));
+}
+void Stage::set (const Scene& s, bool fade)
+{
+	scene = s; if (!fade || !tex) return; if (!beforeTex) { D3D11_TEXTURE2D_DESC d {}; tex->GetDesc (&d); if (FAILED (dev->CreateTexture2D (&d, nullptr, beforeTex.put ()))) return; before = wrap (beforeTex.p); } if (before) { ctx->CopyResource (beforeTex.p, tex.p); fadeFrom = now (); }
 }
 void Stage::rest () { live.clear (); }
 void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
@@ -67,7 +71,7 @@ void Stage::draw (const Game& game, bool pointer)
 	for (auto i = scene.has.rbegin (); i != scene.has.rend (); ++i)
 	{
 		const Source& s = *i; if (!s.shown) continue; Live& l = live[s.id]; const Area box {s.x, s.y, s.w, s.h}; const auto px = [&] (const Area& a) { return D2D1_RECT_F {(float)(a.x * w), (float)(a.y * h), (float)((a.x + a.w) * w), (float)((a.y + a.h) * h)}; };
-		if (l.bmp) { const Area a = fitInside (box, l.shape, shape); const auto r = px (a); const auto z = l.bmp->GetPixelSize (); const bool same = std::abs (r.right - r.left - (float)z.width) < 1 && std::abs (r.bottom - r.top - (float)z.height) < 1; d2->DrawBitmap (l.bmp.p, &r, 1, same ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, nullptr, nullptr); places[s.id] = a; empty = false; }
+		if (l.bmp) { const double cw = 1 - s.left - s.right, ch = 1 - s.top - s.bottom; const Area a = fitInside (box, l.shape * cw / ch, shape); const auto r = px (a); const auto full = l.bmp->GetPixelSize (); const struct { double width, height; } z {full.width * cw, full.height * ch}; const D2D1_RECT_F part {(float)(full.width * s.left), (float)(full.height * s.top), (float)(full.width * (1 - s.right)), (float)(full.height * (1 - s.bottom))}; const bool same = std::abs (r.right - r.left - z.width) < 1 && std::abs (r.bottom - r.top - z.height) < 1; d2->DrawBitmap (l.bmp.p, &r, 1, same ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, &part, nullptr); places[s.id] = a; empty = false; }
 		else if (s.kind == "words" && !s.target.empty ())
 		{
 			const auto r = px (box); const std::wstring words = wide (s.target); float f = (r.bottom - r.top) * 0.6f; const float room = r.right - r.left, is = c.width (words, f, false, true); if (is > room * 0.96f && is > 0) f *= room * 0.96f / is; c.text (words, r, std::max (4.f, std::floor (f)), colour::text, false, Side::middle, true); places[s.id] = box; empty = false;
@@ -79,6 +83,7 @@ void Stage::draw (const Game& game, bool pointer)
 		}
 		else places[s.id] = box;
 	}
+	if (const double gone = (now () - fadeFrom) / 0.3; before && gone < 1) { const D2D1_RECT_F all {0, 0, (float)w, (float)h}; d2->DrawBitmap (before.p, &all, (float)(1 - gone), D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nullptr, nullptr); }
 	d2->EndDraw (); d2->SetTarget (nullptr);
 }
 Image Stage::copy (int to)

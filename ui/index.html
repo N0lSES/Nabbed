@@ -29,12 +29,12 @@
 		<div id="lengths" class="pick" role="group" aria-label="How much to hold on to"></div>
 	</div>
 	<div id="docks">
-		<section><div class="head"><h2>Scenes</h2><button id="newscene" class="plus" aria-label="Add a scene">+</button></div><div id="scenes"></div></section>
-		<section><div class="head"><h2>Sources</h2><button id="newsource" class="plus" aria-label="Add a source">+</button></div><div id="sources"></div></section>
+		<section><div class="head"><h2>Scenes</h2></div><div id="scenes"></div><div class="tools" id="scenetools"></div></section>
+		<section><div class="head"><h2>Sources</h2></div><div id="sources"></div><div class="tools" id="sourcetools"></div></section>
 		<section id="mixer"><h2>Sound</h2><div id="sounds"></div></section>
 		<section id="go">
 			<button id="nab" class="red"><b></b><span></span></button>
-			<button id="record"></button>
+			<div class="recording"><button id="record"></button><button id="pause" hidden></button></div>
 			<div class="two"><button id="hold"></button><button id="shot">Take a shot</button></div>
 		</section>
 	</div>
@@ -104,6 +104,7 @@
 		</div>
 	</div>
 </main>
+<div id="menu" role="menu" hidden></div>
 <div id="bar" role="status" hidden><span></span><button id="undo">Undo</button></div>
 <script src="app.js"></script>
 </body>

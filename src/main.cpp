@@ -49,11 +49,11 @@ private:
 	fs::path look (const std::string& id) const { return cache / L"Looks" / (wide (id) + L".jpg"); }
 	fs::path wholePlace (const std::wstring& g) const { return store.place (g, L" recording", true); }
 	Scene& scene () { return store.set.scenes[(size_t)store.set.scene]; }
-	void apply () // what's changed, to the engine
+	void apply (bool fade = false) // what's changed, to the engine
 	{
-		auto& s = store.set; for (int i = 0; i < CHANNELS; i++) { auto& e = engine->sound (); e.loud[i] = s.loud[i]; e.mute[i] = s.mute[i]; e.leave[i] = i == MUSIC && s.leaveMusic; } engine->sound ().mic (s.mic); engine->set (s.config ()); engine->scene (scene ());
+		auto& s = store.set; for (int i = 0; i < CHANNELS; i++) { auto& e = engine->sound (); e.loud[i] = s.loud[i]; e.mute[i] = s.mute[i]; e.leave[i] = i == MUSIC && s.leaveMusic; } engine->sound ().mic (s.mic); engine->set (s.config ()); engine->scene (scene (), fade);
 	}
-	void changed () { store.keep (); apply (); state (); }
+	void changed (bool fade = false) { store.keep (); apply (fade); state (); }
 
 	// ---------- Shortcuts and the clock ----------
 	void listen (bool on) { for (int i = 0; i < ACTIONS; i++) { UnregisterHotKey (hwnd, i + 1); const Keys k = store.set.keys[i]; failed[i] = on && !testing && k.vk && !RegisterHotKey (hwnd, i + 1, k.mod | MOD_NOREPEAT, k.vk); } }
@@ -63,9 +63,9 @@ private:
 	}
 	void welcome ()
 	{
-		TASKDIALOGCONFIG t {}; t.cbSize = sizeof t; t.hInstance = GetModuleHandleW (nullptr); t.dwFlags = TDF_USE_COMMAND_LINKS | TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION; t.pszWindowTitle = L"Nabbed"; t.pszMainIcon = MAKEINTRESOURCEW (1); t.pszMainInstruction = L"Hold on to the last 30 seconds while you play?"; t.pszContent = L"Nabbed sits by the clock. When something good happens, press Alt + F9 and it's saved. Press it twice for the last 2 minutes. Your microphone is part of it: mute it in the window if you'd rather it wasn't. Everything stays on this computer.";
-		const TASKDIALOG_BUTTON b[] = {{101, L"Yes, while a game is open\nNothing's written to the disk until you save."}, {102, L"No, I'll press record myself\nYou can switch it on later."}}; t.pButtons = b; t.cButtons = 2; t.pszVerificationText = L"Start Nabbed with Windows"; int got = 0; BOOL ticked = TRUE; if (testing || FAILED (TaskDialogIndirect (&t, &got, nullptr, &ticked)) || (got != 101 && got != 102)) got = 0;
-		store.set.hold = got == 101; if (got) { store.set.startup = ticked != FALSE; store.set.welcomed = true; store.keep (); } else store.set.startup = false; apply (); // (closed without answering: asked again next time, and nothing's held until then)
+		TASKDIALOGCONFIG t {}; t.cbSize = sizeof t; t.hInstance = GetModuleHandleW (nullptr); t.dwFlags = TDF_USE_COMMAND_LINKS | TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION; t.pszWindowTitle = L"Nabbed"; t.pszMainIcon = MAKEINTRESOURCEW (1); t.pszMainInstruction = L"Hold on to the last 30 seconds, all the time?"; t.pszContent = L"Nabbed sits by the clock. When something good happens, press Alt + F9 and it's saved. Press it twice for the last 2 minutes. Your microphone is part of it: mute it in the window if you'd rather it wasn't. Everything stays on this computer.";
+		const TASKDIALOG_BUTTON b[] = {{101, L"Yes, whatever I'm doing\nNothing's written to the disk until you save."}, {103, L"Yes, but only while a game is open\nFor a computer that has little to spare."}, {102, L"No, I'll press record myself\nYou can switch it on later."}}; t.pButtons = b; t.cButtons = 3; t.pszVerificationText = L"Start Nabbed with Windows"; int got = 0; BOOL ticked = TRUE; if (testing || FAILED (TaskDialogIndirect (&t, &got, nullptr, &ticked)) || (got < 101 || got > 103)) got = 0;
+		store.set.hold = got == 101 || got == 103; if (got) { store.set.onlyGames = got == 103; store.set.startup = ticked != FALSE; store.set.welcomed = true; store.keep (); } else store.set.startup = false; apply (); // (closed without answering: asked again next time, and nothing's held until then)
 	}
 	void startWithWindows () const
 	{
@@ -75,13 +75,13 @@ private:
 	void note (const std::wstring& h, const std::wstring& t, Image i = {}) { if (!store.set.tell) return; if (told && told->hwnd) told->close (); told = own (std::make_unique<Note> (h, t, std::move (i))); if (!told->show (spotFor (engine->game ().h))) told = nullptr; PostMessageW (hwnd, REAP, 0, 0); }
 	void showMenu (bool byClock)
 	{
-		if (menu) { menu->close (); return; } const auto k = [this] (int i) { return store.set.keys[i].vk ? keysName (store.set.keys[i]) : std::wstring (); }; std::vector<Menu::Row> r {{L"Save the last " + lengthOf (store.set.seconds), k (SAVE), [this] { act (SAVE); }}, {L"Save the last 2 minutes", store.set.keys[SAVE2].vk ? k (SAVE2) : store.set.twice && store.set.seconds < 120 && store.set.keys[SAVE].vk ? k (SAVE) + L", twice" : L"", [this] { act (SAVE2); }}, {engine->recording () ? L"Stop recording" : L"Record everything", k (RECORD), [this] { act (RECORD); }}, {L"Mark this moment", k (MARK), [this] { act (MARK); }}};
+		if (menu) { menu->close (); return; } const auto k = [this] (int i) { return store.set.keys[i].vk ? keysName (store.set.keys[i]) : std::wstring (); }; std::vector<Menu::Row> r {{L"Save the last " + lengthOf (store.set.seconds), k (SAVE), [this] { act (SAVE); }}, {L"Save the last 2 minutes", store.set.keys[SAVE2].vk ? k (SAVE2) : store.set.twice && store.set.seconds < 120 && store.set.keys[SAVE].vk ? k (SAVE) + L", twice" : L"", [this] { act (SAVE2); }}, {engine->recording () ? L"Stop recording" : L"Start recording", k (RECORD), [this] { act (RECORD); }}, {L"Mark this moment", k (MARK), [this] { act (MARK); }}};
 		if (byClock) { r.push_back ({L"Open Nabbed", L"", [this] { pages (L"main"); }}); r.push_back ({L"Your clips", L"", [this] { pages (L"clips"); }}); r.push_back ({L"Quit", L"", [this] { DestroyWindow (hwnd); }}); } else r.push_back ({L"Close", k (MENU), [] {}});
 		auto m = std::make_unique<Menu> (r, byClock ? L"" : store.set.keys[MENU].vk ? k (MENU) + L" closes this" : L"Esc closes this", [this] { menu = nullptr; for (int i = 0; i < 4; i++) UnregisterHotKey (hwnd, 50 + i); PostMessageW (hwnd, REAP, 0, 0); }); menu = own (std::move (m)); if (!menu->show (spotFor (byClock ? nullptr : engine->game ().h), byClock)) { menu = nullptr; return; }
 		if (!byClock && !testing) for (int i = 0; i < 4; i++) RegisterHotKey (hwnd, 50 + i, 0, (UINT)std::array {VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE}[(size_t)i]); // (the game keeps the keyboard, so these are borrowed while it's up)
 	}
 	double tapped = 0; // when the shortcut was pressed once, and may be pressed again
-	void save (int n, double when = 0) { auto& s = store.set; if (!s.hold) { note (L"Nothing's held", L"The replay is off. Turn it on in Nabbed."); return; } if (!engine->save (n, store.place (engine->game ().name), when)) note (L"Nothing's held yet", engine->status ().on ? L"Give it a second." : L"It starts when a game does."); }
+	void save (int n, double when = 0) { auto& s = store.set; if (!s.hold) { note (L"Nothing's held", L"The replay is off. Turn it on in Nabbed."); return; } if (!engine->save (n, store.place (engine->game ().name), when)) note (L"Nothing's held yet", engine->status ().on ? L"Give it a second." : L"It starts when a game does. You can change that in Settings."); }
 	void tap () // once: the last while. Twice: the last 2 minutes
 	{
 		if (!store.set.twice || store.set.seconds >= 120) { save (store.set.seconds); return; } if (tapped > 0) { const double t = tapped; tapped = 0; KillTimer (hwnd, TWICE); save (120, t); } else { tapped = nabbed::now (); SetTimer (hwnd, TWICE, 400, nullptr); }
@@ -96,7 +96,8 @@ private:
 		else if (what == RECORD) { if (engine->recording ()) engine->stop (); else if (engine->record (wholePlace (engine->game ().name))) note (L"Recording", s.keys[RECORD].vk ? keysName (s.keys[RECORD]) + L" stops it." : L"Stop it in Nabbed."); state (); }
 		else if (what == MARK) { engine->mark (); note (L"Marked", L"You'll find it on the timeline."); }
 		else if (what == MUTE) { s.mute[MIC] = !s.mute[MIC]; changed (); note (s.mute[MIC] ? L"Mic muted" : L"Mic on", s.mute[MIC] ? L"Clips won't have you in them." : L"Clips have you in them again."); }
-		else if (what == NEXT) { s.scene = (s.scene + 1) % (int)s.scenes.size (); chosen.clear (); engine->select (""); changed (); note (L"Scene", wide (scene ().name)); }
+		else if (what == PAUSE) { const auto st = engine->status (); if (st.recording) { engine->pause (!st.paused); note (st.paused ? L"Recording again" : L"Paused", st.paused ? L"" : L"Nothing's recorded until you go on."); } }
+		else if (what == NEXT) { s.scene = (s.scene + 1) % (int)s.scenes.size (); chosen.clear (); engine->select (""); changed (true); note (L"Scene", wide (scene ().name)); }
 		else if (what == MENU) showMenu (false);
 	}
 	void kept (Kept& k) // a clip or a recording is on the disk
@@ -107,31 +108,36 @@ private:
 	}
 
 	// ---------- The live picture in the window ----------
-	HWND view = nullptr; int grab = 0; POINT from {}; Area was; // grab: 1 moving it, or which corner
+	HWND view = nullptr; int grab = 0; POINT from {}; Area was; Source wasCut; // grab: 1 moving it, or which corner
 	void place (const json& j)
 	{
 		const auto n = [&] (const char* k) { const auto i = j.find (k); return i != j.end () && i->is_number () ? (int)std::lround (i->get<double> ()) : 0; }; const HWND in = web::window (); if (!in) return; if (!view) { view = CreateWindowExW (0, L"NabbedView", L"", WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 8, 8, in, nullptr, GetModuleHandleW (nullptr), this); if (!view) return; }
 		if (n ("w") < 8 || n ("h") < 8) { ShowWindow (view, SW_HIDE); engine->view (nullptr); return; } SetWindowPos (view, HWND_TOP, n ("x"), n ("y"), n ("w"), n ("h"), SWP_NOACTIVATE | SWP_SHOWWINDOW); engine->view (view);
 	}
 	Source* source (const std::string& id) { for (auto& s : scene ().has) if (s.id == id) return &s; return nullptr; }
-	int cornerAt (const Area& a, double x, double y, double rx, double ry) const { const bool l = std::abs (x - std::clamp (a.x, 0.0, 1.0)) < rx, r = std::abs (x - std::clamp (a.x + a.w, 0.0, 1.0)) < rx, t = std::abs (y - std::clamp (a.y, 0.0, 1.0)) < ry, b = std::abs (y - std::clamp (a.y + a.h, 0.0, 1.0)) < ry; return l && t ? 2 : r && t ? 3 : l && b ? 4 : r && b ? 5 : 0; }
+	int cornerAt (const Area& a, double x, double y, double rx, double ry) const { const bool l = std::abs (x - std::clamp (a.x, 0.0, 1.0)) < rx, r = std::abs (x - std::clamp (a.x + a.w, 0.0, 1.0)) < rx, t = std::abs (y - std::clamp (a.y, 0.0, 1.0)) < ry, b = std::abs (y - std::clamp (a.y + a.h, 0.0, 1.0)) < ry; if (l && t) return 2; if (r && t) return 3; if (l && b) return 4; if (r && b) return 5; const bool across = y > a.y && y < a.y + a.h, down = x > a.x && x < a.x + a.w; return l && across ? 6 : r && across ? 7 : t && down ? 8 : b && down ? 9 : 0; }
 	LRESULT onView (HWND h, UINT m, WPARAM w, LPARAM l)
 	{
 		RECT r {}; GetClientRect (h, &r); const double W = std::max (1L, r.right), H = std::max (1L, r.bottom), x = GET_X_LPARAM (l) / W, y = GET_Y_LPARAM (l) / H, near_ = 10.0 * GetDpiForWindow (h) / 96;
 		if (m == WM_LBUTTONDOWN)
 		{
-			const auto at = engine->places (); grab = 0; if (const auto i = at.find (chosen); i != at.end ()) { grab = cornerAt (i->second, x, y, near_ / W, near_ / H); was = i->second; } if (!grab) { std::string hit; for (const auto& s : scene ().has) if (s.shown) if (const auto i = at.find (s.id); i != at.end () && i->second.in (x, y)) { hit = s.id; was = i->second; grab = 1; break; } if (hit != chosen) { chosen = hit; engine->select (chosen); state (); } }
+			const auto at = engine->places (); grab = 0; const Source* const mine = source (chosen); if (const auto i = at.find (chosen); i != at.end () && mine && !mine->locked) { wasCut = *mine; grab = cornerAt (i->second, x, y, near_ / W, near_ / H); was = i->second; } if (!grab) { std::string hit; for (const auto& s : scene ().has) if (s.shown && !s.locked) if (const auto i = at.find (s.id); i != at.end () && i->second.in (x, y)) { hit = s.id; was = i->second; grab = 1; break; } if (hit != chosen) { chosen = hit; engine->select (chosen); state (); } }
 			from = {GET_X_LPARAM (l), GET_Y_LPARAM (l)}; SetCapture (h); return 0;
 		}
 		if (m == WM_MOUSEMOVE && GetCapture () == h && grab) if (Source* s = source (chosen))
 		{
 			double dx = (GET_X_LPARAM (l) - from.x) / W, dy = (GET_Y_LPARAM (l) - from.y) / H; if (std::abs (GET_X_LPARAM (l) - from.x) + std::abs (GET_Y_LPARAM (l) - from.y) < 4 && grab == 1) return 0; Area a = was; const double sx = 8 / W, sy = 8 / H; const auto snap = [] (double v, double to, double by) { return std::abs (v - to) < by ? to : v; };
 			if (grab == 1) { a.x += dx; a.y += dy; if (GetKeyState (VK_CONTROL) >= 0) { a.x = snap (a.x, 0, sx); a.x = snap (a.x + a.w, 1, sx) - a.w; a.x = snap (a.x + a.w / 2, 0.5, sx) - a.w / 2; a.y = snap (a.y, 0, sy); a.y = snap (a.y + a.h, 1, sy) - a.h; a.y = snap (a.y + a.h / 2, 0.5, sy) - a.h / 2; } a.x = std::clamp (a.x, 0.02 - a.w, 0.98); a.y = std::clamp (a.y, 0.02 - a.h, 0.98); }
+			else if (grab > 5) // an edge: cuts some of it off, or makes words' box wider
+			{
+				const bool plain = s->kind == "words" || s->kind == "music"; const Source& c = wasCut; const double cw = 1 - c.left - c.right, ch = 1 - c.top - c.bottom; const auto side = [&] (double by, double len, double cut, double left) { return plain ? std::min (by, len - 0.03) : std::clamp (by, -cut / left * len, len * (1 - 0.05 / left)); }; // by: how far it goes in
+				if (grab == 6) { const double d = side (dx, was.w, c.left, cw); a.x += d; a.w -= d; if (!plain) s->left = c.left + d / was.w * cw; } else if (grab == 7) { const double d = side (-dx, was.w, c.right, cw); a.w -= d; if (!plain) s->right = c.right + d / was.w * cw; } else if (grab == 8) { const double d = side (dy, was.h, c.top, ch); a.y += d; a.h -= d; if (!plain) s->top = c.top + d / was.h * ch; } else { const double d = side (-dy, was.h, c.bottom, ch); a.h -= d; if (!plain) s->bottom = c.bottom + d / was.h * ch; }
+			}
 			else { const bool left = grab == 2 || grab == 4, top = grab == 2 || grab == 3; const double nw = std::max (0.03, was.w + (left ? -dx : dx)), nh = std::max (0.03, was.h + (top ? -dy : dy)); double k = std::max (nw / was.w, nh / was.h); a.w = was.w * k; a.h = was.h * k; if (s->kind == "words" || s->kind == "music") { a.w = nw; a.h = nh; } if (left) a.x = was.x + was.w - a.w; if (top) a.y = was.y + was.h - a.h; } // (Ctrl: it doesn't cling to the edges)
 			s->x = a.x; s->y = a.y; s->w = a.w; s->h = a.h; engine->scene (scene ()); return 0;
 		}
 		if (m == WM_LBUTTONUP) { if (GetCapture () == h) ReleaseCapture (); if (grab) store.keep (); grab = 0; return 0; }
-		if (m == WM_SETCURSOR) { POINT p; GetCursorPos (&p); ScreenToClient (h, &p); int c = grab; const auto at = engine->places (); if (!c) if (const auto i = at.find (chosen); i != at.end ()) { c = cornerAt (i->second, p.x / W, p.y / H, near_ / W, near_ / H); if (!c && i->second.in (p.x / W, p.y / H)) c = 1; } SetCursor (LoadCursorW (nullptr, c == 1 ? IDC_SIZEALL : c == 2 || c == 5 ? IDC_SIZENWSE : c ? IDC_SIZENESW : IDC_ARROW)); return TRUE; }
+		if (m == WM_SETCURSOR) { POINT p; GetCursorPos (&p); ScreenToClient (h, &p); int c = grab; const auto at = engine->places (); const Source* const it = source (chosen); if (!c && it && !it->locked) if (const auto i = at.find (chosen); i != at.end ()) { c = cornerAt (i->second, p.x / W, p.y / H, near_ / W, near_ / H); if (!c && i->second.in (p.x / W, p.y / H)) c = 1; } SetCursor (LoadCursorW (nullptr, c == 1 ? IDC_SIZEALL : c == 6 || c == 7 ? IDC_SIZEWE : c > 7 ? IDC_SIZENS : c == 2 || c == 5 ? IDC_SIZENWSE : c ? IDC_SIZENESW : IDC_ARROW)); return TRUE; }
 		if (m == WM_NCDESTROY) { view = nullptr; engine->view (nullptr); } if (m == WM_ERASEBKGND) return 1; if (m == WM_PAINT) { ValidateRect (h, nullptr); return 0; } return DefWindowProcW (h, m, w, l);
 	}
 
@@ -187,9 +193,9 @@ private:
 	}
 	void beat ()
 	{
-		const auto s = engine->status (); if (s.recording != (dot != nullptr)) { if (dot) { dot->close (); dot = nullptr; PostMessageW (hwnd, REAP, 0, 0); } else if (store.set.tell && !testing) { dot = own (std::make_unique<Dot> ()); if (!dot->show (spotFor (engine->game ().h))) dot = nullptr; } } if (dot) dot->say (clockOf (s.recorded));
+		const auto s = engine->status (); if (s.recording != (dot != nullptr)) { if (dot) { dot->close (); dot = nullptr; PostMessageW (hwnd, REAP, 0, 0); } else if (store.set.tell && !testing) { dot = own (std::make_unique<Dot> ()); if (!dot->show (spotFor (engine->game ().h))) dot = nullptr; } } if (dot) dot->say (s.paused ? L"Paused" : clockOf (s.recorded));
 		if (!web::isOpen () || IsIconic (web::window ())) return; json l = json::array (); for (int i = 0; i < CHANNELS; i++) l.push_back (std::round (engine->sound ().level (i) * 1000) / 1000);
-		web::send ({{"t", "beat"}, {"levels", l}, {"on", s.on}, {"card", s.card}, {"recording", s.recording}, {"recorded", s.recorded}, {"held", s.held}, {"fps", s.fps}, {"missed", s.missed}, {"memory", s.memory}, {"game", utf8 (s.game)}, {"empty", s.empty}, {"problem", utf8 (s.problem)}, {"w", s.w}, {"h", s.h}});
+		web::send ({{"t", "beat"}, {"levels", l}, {"on", s.on}, {"card", s.card}, {"recording", s.recording}, {"paused", s.paused}, {"recorded", s.recorded}, {"held", s.held}, {"fps", s.fps}, {"missed", s.missed}, {"memory", s.memory}, {"game", utf8 (s.game)}, {"empty", s.empty}, {"problem", utf8 (s.problem)}, {"w", s.w}, {"h", s.h}});
 	}
 	void lists () const // what a source could be
 	{
@@ -212,14 +218,15 @@ private:
 		else if (t == "hello") { store.look (); state (); showClip (); } else if (t == "view") place (j); else if (t == "lists") lists ();
 		else if (t == "nab") act (SAVE); else if (t == "record") act (RECORD); else if (t == "hold") { s.hold = !s.hold; changed (); }
 		else if (t == "shot") { const Image i = engine->shot (); const fs::path f = shots / (store.place (engine->game ().name).stem ().wstring () + L".png"); if (i && writeFile (f, encode (i, Kind::png))) sorry ("It's in Pictures, with your Nabbshots."); else sorry ("It couldn't be saved."); }
-		else if (t == "scene") { if (aScene) { s.scene = n; chosen.clear (); engine->select (""); changed (); } }
-		else if (t == "newscene") { if (s.scenes.size () < 50) { s.scenes.push_back ({"Scene " + std::to_string (s.scenes.size () + 1), {}}); s.scene = (int)s.scenes.size () - 1; chosen.clear (); changed (); } }
+		else if (t == "scene") { if (aScene && n != s.scene) { s.scene = n; chosen.clear (); engine->select (""); changed (true); } }
+		else if (t == "newscene") { if (s.scenes.size () < 50) { s.scenes.push_back ({"Scene " + std::to_string (s.scenes.size () + 1), {}}); s.scene = (int)s.scenes.size () - 1; chosen.clear (); changed (true); } }
 		else if (t == "namescene") { const auto w = word ("name").substr (0, 60); if (aScene && w.find_first_not_of (' ') != std::string::npos) { s.scenes[(size_t)n].name = w; changed (); } }
 		else if (t == "dropscene") { if (aScene && s.scenes.size () > 1) { s.scenes.erase (s.scenes.begin () + n); s.scene = std::clamp (s.scene > n ? s.scene - 1 : s.scene, 0, (int)s.scenes.size () - 1); chosen.clear (); changed (); } }
+		else if (t == "movescene") { const int to = n + (yes ("up") ? -1 : 1); if (aScene && to >= 0 && to < (int)s.scenes.size ()) { std::swap (s.scenes[(size_t)n], s.scenes[(size_t)to]); if (s.scene == n) s.scene = to; else if (s.scene == to) s.scene = n; changed (); } } else if (t == "pause") act (PAUSE);
 		else if (t == "add") add (word ("kind"), word ("target"), word ("name")); else if (t == "choose") { chosen = id; engine->select (id); state (); }
-		else if (t == "flip" || t == "front" || t == "back" || t == "fill" || t == "words" || t == "remove")
+		else if (t == "flip" || t == "front" || t == "back" || t == "fill" || t == "words" || t == "remove" || t == "lock" || t == "uncrop" || t == "namesource")
 		{
-			auto& h = scene ().has; const auto i = std::find_if (h.begin (), h.end (), [&] (const Source& x) { return x.id == id; }); if (i == h.end ()) return; if (t == "flip") i->shown = !i->shown; else if (t == "front") { if (i != h.begin ()) std::iter_swap (i, i - 1); } else if (t == "back") { if (i + 1 != h.end ()) std::iter_swap (i, i + 1); } else if (t == "fill") { i->x = i->y = 0; i->w = i->h = 1; } else if (t == "words") { i->target = word ("to").substr (0, 400); } else { h.erase (i); if (chosen == id) { chosen.clear (); engine->select (""); } } changed ();
+			auto& h = scene ().has; const auto i = std::find_if (h.begin (), h.end (), [&] (const Source& x) { return x.id == id; }); if (i == h.end ()) return; if (t == "flip") i->shown = !i->shown; else if (t == "front") { if (i != h.begin ()) std::iter_swap (i, i - 1); } else if (t == "back") { if (i + 1 != h.end ()) std::iter_swap (i, i + 1); } else if (t == "fill") { i->x = i->y = 0; i->w = i->h = 1; } else if (t == "lock") i->locked = !i->locked; else if (t == "uncrop") i->left = i->top = i->right = i->bottom = 0; else if (t == "namesource") { const auto v = word ("name").substr (0, 200); if (!v.empty ()) i->name = v; } else if (t == "words") { i->target = word ("to").substr (0, 400); } else { h.erase (i); if (chosen == id) { chosen.clear (); engine->select (""); } } changed ();
 		}
 		else if (t == "loud") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.loud[c] = (float)std::clamp (num ("to", 1), 0.0, 2.0); engine->sound ().loud[c] = s.loud[c]; if (yes ("done")) store.keep (); } } else if (t == "mute") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.mute[c] = !s.mute[c]; changed (); } } else if (t == "track") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.track[c] = yes ("on"); changed (); } }
 		else if (t == "set")
@@ -273,7 +280,7 @@ int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 	{
 		if (!check.empty ()) // a made-up game, some clips of it, and a picture of each page
 		{
-			Store s (data, films); s.set.welcomed = true; s.set.onlyGames = false; s.set.height = 720; s.set.fps = 30; s.set.seconds = 15; s.set.mute[MUSIC] = true; s.set.scenes[0].has = {{"c", "words", "NOW RECORDING", "Words", 0.3, 0.86, 0.4, 0.09}, {"g", "picture", utf8 ((pics / L"keep.png").wstring ()), "Hollow Keep", 0, 0, 1, 1}}; s.keep (); int i = 0; for (const auto& [name, game, file, long_, star] : std::initializer_list<std::tuple<const char*, const char*, const wchar_t*, double, bool>> {{"Every coin", "Mossfall", L"moss.png", 120, true}, {"Last corner", "Night Circuit", L"road.png", 30, false}, {"Ambush", "Hollow Keep", L"keep.png", 30, true}}) { Clip c; c.id = "x" + std::to_string (++i); c.name = name; c.game = game; c.at = Store::clock () - (4 - i) * 80000; c.file = (films / wide (game) / (wide (name) + L".mp4")).wstring (); c.length = long_; c.w = 1280; c.h = 800; c.star = star; c.sounds = {"Everything", "Game", "Voice chat", "Mic", "Music"}; writeFile (c.file, std::vector<uint8_t> (90000)); s.add (c); std::error_code no; fs::create_directories (cache / L"Looks", no); fs::copy_file (pics / file, cache / L"Looks" / (wide (c.id) + L".jpg"), no); }
+			Store s (data, films); s.set.welcomed = true; s.set.onlyGames = false; s.set.height = 720; s.set.fps = 30; s.set.seconds = 15; s.set.mute[MUSIC] = true; s.set.scenes[0].name = "Playing"; s.set.scenes[0].has = {{"c", "words", "NOW RECORDING", "Words", 0.3, 0.86, 0.4, 0.09}, {"g", "picture", utf8 ((pics / L"keep.png").wstring ()), "Hollow Keep", 0, 0, 1, 1}}; s.keep (); int i = 0; for (const auto& [name, game, file, long_, star] : std::initializer_list<std::tuple<const char*, const char*, const wchar_t*, double, bool>> {{"Every coin", "Mossfall", L"moss.png", 120, true}, {"Last corner", "Night Circuit", L"road.png", 30, false}, {"Ambush", "Hollow Keep", L"keep.png", 30, true}}) { Clip c; c.id = "x" + std::to_string (++i); c.name = name; c.game = game; c.at = Store::clock () - (4 - i) * 80000; c.file = (films / wide (game) / (wide (name) + L".mp4")).wstring (); c.length = long_; c.w = 1280; c.h = 800; c.star = star; c.sounds = {"Everything", "Desktop", "Voice chat", "Mic", "Music"}; writeFile (c.file, std::vector<uint8_t> (90000)); s.add (c); std::error_code no; fs::create_directories (cache / L"Looks", no); fs::copy_file (pics / file, cache / L"Looks" / (wide (c.id) + L".jpg"), no); }
 		}
 		App app (me, data, films, cache, shots, !check.empty ()); if (check.empty ()) app.start (quiet);
 		else

@@ -8,15 +8,15 @@ namespace nabbed
 using json = nlohmann::json;
 struct Keys { UINT vk = 0, mod = 0; bool operator== (const Keys&) const = default; };
 std::wstring keysName (Keys); // "Alt + F10"
-enum Action { SAVE, SAVE2, RECORD, MARK, MUTE, NEXT, MENU, ACTIONS };
-inline const char* const ACTION[] = {"save", "save2", "record", "mark", "mute", "next", "menu"};
+enum Action { SAVE, SAVE2, RECORD, MARK, MUTE, NEXT, MENU, PAUSE, ACTIONS };
+inline const char* const ACTION[] = {"save", "save2", "record", "mark", "mute", "next", "menu", "pause"};
 
 struct Settings
 {
-	Keys keys[ACTIONS] = {{VK_F9, MOD_ALT}, {}, {VK_F10, MOD_ALT}, {VK_F11, MOD_ALT}, {}, {}, {'N', MOD_ALT}};
+	Keys keys[ACTIONS] = {{VK_F9, MOD_ALT}, {}, {VK_F10, MOD_ALT}, {VK_F11, MOD_ALT}, {}, {}, {'N', MOD_ALT}, {}};
 	int seconds = 30, height = 1080, fps = 60, quality = 1, room = 50, fit = 10, scene = 0; // height: 0 for as big as the screen. room: GB
 	bool longer () const { return (twice && seconds < 120) || keys[SAVE2].vk; } // the last 2 minutes may be asked for
-	bool twice = true, hold = true, onlyGames = true, whole = false, startup = true, pointer = true, leaveMusic = false, tell = true, sound = true, welcomed = false; bool track[CHANNELS] {true, true, true, true}; float loud[CHANNELS] {1, 1, 1, 1}; bool mute[CHANNELS] {}; std::wstring folder, mic;
+	bool twice = true, hold = true, onlyGames = false, whole = false, startup = true, pointer = true, leaveMusic = false, tell = true, sound = true, welcomed = false; bool track[CHANNELS] {true, true, true, true}; float loud[CHANNELS] {1, 1, 1, 1}; bool mute[CHANNELS] {}; std::wstring folder, mic;
 	std::vector<Scene> scenes; std::vector<std::wstring> games;
 	json toJson () const; void fromJson (const json&); Config config () const; static std::vector<Scene> firstScenes ();
 };

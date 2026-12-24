@@ -40,12 +40,16 @@ Engine::Engine (Out o) : out (std::move (o))
 }
 Engine::~Engine () { stop (); quit = true; thread.join (); ears.reset (); writing.clear (); }
 void Engine::set (const Config& c) { std::lock_guard l (lock); want = c; }
-void Engine::scene (const Scene& s) { std::lock_guard l (lock); scene_ = s; newScene = true; }
+void Engine::scene (const Scene& s, bool fade) { std::lock_guard l (lock); scene_ = s; newScene = true; fade_ = fade_ || fade; }
+void Engine::pause (bool on)
+{
+	std::lock_guard l (lock); if (!roll || !roll->file || roll->end) return; auto& g = *roll->gaps; const bool now_paused = !g.empty () && g.back ().b == OPEN; if (on && !now_paused) g.push_back ({(int64_t)(nabbed::now () * 90000), OPEN}); else if (now_paused) roll->back = !on; // (it goes on at the next picture that can start one)
+}
 void Engine::view (HWND h) { std::lock_guard l (lock); at = h; }
 void Engine::select (std::string id) { std::lock_guard l (lock); chosen = std::move (id); }
 Game Engine::game () { std::lock_guard l (lock); return now_; }
 std::map<std::string, Area> Engine::places () { std::lock_guard l (lock); return where; }
-Status Engine::status () { std::lock_guard l (lock); Status s = st; s.held = speak && have.hold ? held.seconds () : 0; s.memory = (double)held.size (); s.recording = rolling; s.recorded = roll && roll->file ? nabbed::now () - (double)roll->file->from / 90000 : 0; s.game = now_.name; return s; }
+Status Engine::status () { std::lock_guard l (lock); Status s = st; s.held = speak && have.hold ? held.seconds () : 0; s.memory = (double)held.size (); s.recording = rolling; s.recorded = roll && roll->file ? nabbed::now () - (double)roll->file->from / 90000 : 0; if (roll) for (const auto& g : *roll->gaps) { s.recorded -= (g.b == OPEN ? nabbed::now () : (double)g.b / 90000) - (double)g.a / 90000; s.paused = g.b == OPEN && !roll->back; } s.game = now_.name; return s; }
 Image Engine::shot (int w) { Image i; const HANDLE e = CreateEventW (nullptr, TRUE, FALSE, nullptr); { std::lock_guard l (lock); copies.push_back ({w, &i, e}); } if (WaitForSingleObject (e, 2000) != WAIT_OBJECT_0) { std::lock_guard l (lock); std::erase_if (copies, [&] (const Copy& c) { return c.done == e; }); } CloseHandle (e); return i; }
 void Engine::mark () { std::lock_guard l (lock); marks.push_back (nabbed::now ()); if (marks.size () > 5000) marks.erase (marks.begin ()); }
 std::vector<double> Engine::marksIn (double a, double b) const { std::vector<double> v; for (const double m : marks) if (m >= a && m <= b) v.push_back (m - a); return v; }
@@ -62,12 +66,13 @@ void Engine::packed (const Packet& p) // (locked)
 	if (have.hold) held.add (p);
 	if (!roll) return; if (!roll->file && !p.track && p.key && !pack->sps.empty () && (double)p.at / 90000 >= roll->asked - 1)
 	{
-		const fs::path to = roll->to; const double t0 = (double)p.at / 90000; roll->file = std::make_unique<Writer> (to, shapeNow (), p.at, [this, t0, look = roll->look, game = roll->game, s = names, w = stage.w, h = stage.h] (Writer::End e)
+		const fs::path to = roll->to; const double t0 = (double)p.at / 90000; roll->file = std::make_unique<Writer> (to, shapeNow (), p.at, [this, t0, gaps = roll->gaps, look = roll->look, game = roll->game, s = names, w = stage.w, h = stage.h] (Writer::End e)
 		{
-			Kept k; k.file = e.to; k.ok = e.ok; k.whole = true; k.length = e.length; k.game = game; k.sounds = s; k.w = w; k.h = h; { std::lock_guard l (lock); k.marks = marksIn (t0, t0 + e.length); k.look = *look; } if (!e.ok) k.problem = L"The recording couldn't all be written. Is there room on the disk?"; out.kept (std::move (k));
+			Kept k; k.file = e.to; k.ok = e.ok; k.whole = true; k.length = e.length; k.game = game; k.sounds = s; k.w = w; k.h = h; { std::lock_guard l (lock); int64_t less = 0; for (const auto& g : *gaps) if (g.b != OPEN) less += g.b - g.a; for (double m : marksIn (0, t0 + e.length + (double)less / 90000)) { double off = 0; for (const auto& g : *gaps) if (m * 90000 >= (double)g.a) off += std::min (m, g.b == OPEN ? m : (double)g.b / 90000) - (double)g.a / 90000; if (m >= t0) k.marks.push_back (m - t0 - off); } k.look = *look; } if (!e.ok) k.problem = L"The recording couldn't all be written. Is there room on the disk?"; out.kept (std::move (k));
 		});
 	}
-	if (roll->file && (!roll->end || (p.track ? (double)p.at / 48000 : (double)p.at / 90000) <= roll->end)) roll->file->add (p);
+	const int64_t when = p.track ? p.at * 90000 / 48000 : p.at; if (!roll->file || (roll->end && (double)when / 90000 > roll->end)) return; if (roll->back && !p.track && p.key && when > roll->gaps->back ().a) { roll->gaps->back ().b = when; roll->back = false; }
+	int64_t less = 0; for (const auto& g : *roll->gaps) { if (when >= g.a && when < g.b) return; if (when >= g.b) less += g.b - g.a; } Packet q = p; q.at -= p.track ? less * 48000 / 90000 : less; roll->file->add (std::move (q));
 }
 void Engine::settle (double to) // (locked) whatever was waiting for its sound to arrive. to: how far that is
 {
@@ -112,10 +117,10 @@ void Engine::run ()
 }
 void Engine::turn ()
 {
-	Config c; HWND v; bool rec; Game g; { std::lock_guard l (lock); c = want; v = at; rec = roll != nullptr; g = now_; if (newScene) { stage.set (scene_); newScene = false; } }
+	Config c; HWND v; bool rec; Game g; { std::lock_guard l (lock); c = want; v = at; rec = roll != nullptr; g = now_; if (newScene) { stage.set (scene_, fade_); newScene = fade_ = false; } }
 	const double t = nabbed::now (); if (t - gameAt > 0.5)
 	{
-		gameAt = t; mons = screens (); const Game n = findGame (g, c.games); if (!(n == g)) { { std::lock_guard l (lock); now_ = n; } ears->game (n.pid); const bool was = (bool)g; if (c.whole && was && n.h != g.h && rec) stop (); if (c.whole && n && n.h != g.h && !rec && out.place) record (out.place (n.name)); g = n; if (out.game) out.game (); }
+		gameAt = t; mons = screens (); const Game n = findGame (g, c.games); if (!(n == g)) { { std::lock_guard l (lock); now_ = n; } const bool was = (bool)g; if (c.whole && was && n.h != g.h && rec) stop (); if (c.whole && n && n.h != g.h && !rec && out.place) record (out.place (n.name)); g = n; if (out.game) out.game (); }
 	}
 	const bool seen = v && IsWindowVisible (v) && !IsIconic (GetAncestor (v, GA_ROOT)), hold = c.hold && (!c.onlyGames || g), packing = hold || rec; bool copying; { std::lock_guard l (lock); copying = !copies.empty (); }
 	if (rec) { c.h = have.h; c.fps = have.fps; c.quality = have.quality; std::copy (have.track, have.track + CHANNELS, c.track); } // (a recording stays as it was started)
@@ -129,7 +134,7 @@ void Engine::turn ()
 	const int64_t skipped = last < 0 ? 0 : n - last - 1; last = n; const double t0 = nabbed::now (); stage.draw (g, have.pointer); frames++;
 	if (pack)
 	{
-		bool full = false; { std::lock_guard l (lock); if (roll && !roll->file) pack->key (); } full = !pack->give (stage.picture (), n); auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
+		bool full = false; { std::lock_guard l (lock); if (roll && (!roll->file || roll->back)) pack->key (); } full = !pack->give (stage.picture (), n); auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
 		if (roll && roll->file && roll->file->failed ()) { roll->end = 0.001; rolling = false; } if (!asks.empty () && nabbed::now () - asks.front ().at > 3) settle (nabbed::now ()); // (no sound to wait for)
 		if (roll && roll->end && nabbed::now () - roll->end > 2) settle (nabbed::now ());
 	}
