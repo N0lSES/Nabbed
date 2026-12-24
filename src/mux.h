@@ -25,6 +25,10 @@ struct Shape { int w = 0, h = 0, fps = 60; Bytes sps, pps; std::vector<std::stri
 // H.264 comes with 00 00 01 between its parts. An .mp4 wants how long each is instead, and the two that say what kind of video it is kept apart.
 Bytes unpackPicture (const uint8_t* d, size_t n, Bytes& sps, Bytes& pps, bool& key);
 
+// The sounds in a finished file, in the order they're in it. (Windows lists them backwards, so it isn't asked.)
+struct Heard { std::string name; Bytes aac; struct Piece { uint64_t at; uint32_t size; int64_t when; }; std::vector<Piece> pieces; }; // at: where in the file. when: 48000 a second
+std::vector<Heard> soundsIn (FILE*); // only 48000 a second AAC. Empty if there's anything it doesn't know
+
 class Mp4
 {
 public:

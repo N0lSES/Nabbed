@@ -154,4 +154,40 @@ bool Mp4::finish ()
 	}
 	const bool shut = !fclose (file); file = nullptr; return shut && !bad;
 }
+
+// ---------- Reading ----------
+namespace
+{
+struct In // one box, and what's inside it
+{
+	const uint8_t* d = nullptr; size_t n = 0;
+	uint32_t u32 (size_t i) const { return i + 4 <= n ? (uint32_t)d[i] << 24 | (uint32_t)d[i + 1] << 16 | (uint32_t)d[i + 2] << 8 | d[i + 3] : 0; } uint64_t u64 (size_t i) const { return (uint64_t)u32 (i) << 32 | u32 (i + 4); }
+	In rest (size_t from) const { return from <= n ? In {d + from, n - from} : In {}; }
+	In find (const char* name, size_t which = 0) const { for (size_t i = 0; i + 8 <= n;) { const size_t k = u32 (i); if (k < 8 || k > n - i) break; if (!memcmp (d + i + 4, name, 4) && !which--) return {d + i + 8, k - 8}; i += k; } return {}; }
+	explicit operator bool () const { return d != nullptr; }
+};
+bool jump (FILE* f, uint64_t to)
+{
+#ifdef _WIN32
+	return !_fseeki64 (f, (int64_t)to, SEEK_SET);
+#else
+	return !fseeko (f, (off_t)to, SEEK_SET);
+#endif
+}
+}
+std::vector<Heard> soundsIn (FILE* f)
+{
+	Bytes m; for (uint64_t at = 0;;) { uint8_t h[16]; if (!jump (f, at) || fread (h, 1, 8, f) != 8) return {}; const In b {h, 16}; uint64_t k = b.u32 (0); size_t head = 8; if (k == 1) { if (fread (h + 8, 1, 8, f) != 8) return {}; k = b.u64 (8); head = 16; } if (k < head) return {}; if (!memcmp (h + 4, "moov", 4)) { if (k > 400000000) return {}; m.resize ((size_t)k - head); if (fread (m.data (), 1, m.size (), f) != m.size ()) return {}; break; } at += k; }
+	std::vector<Heard> all; const In moov {m.data (), m.size ()};
+	for (size_t t = 0;; t++)
+	{
+		const In trak = moov.find ("trak", t); if (!trak) break; const In media = trak.find ("mdia"), kind = media.find ("hdlr"), rate = media.find ("mdhd"), table = media.find ("minf").find ("stbl"); if (kind.n < 25 || memcmp (kind.d + 8, "soun", 4)) continue;
+		const In what = table.find ("stsd").rest (8).find ("mp4a").rest (28).find ("esds"), lasts = table.find ("stts"), sizes = table.find ("stsz"), sets = table.find ("stsc"), far = table.find ("co64"), near_ = table.find ("stco"); if (!what || !lasts || !sizes || !sets || !(far || near_) || !rate || rate.u32 (rate.d[0] ? 20 : 12) != 48000) return {};
+		Heard h; h.name.assign ((const char*)kind.d + 24, strnlen ((const char*)kind.d + 24, kind.n - 24)); for (size_t i = 4; i + 2 < what.n;) { const uint8_t tag = what.d[i++]; size_t len = 0; while (i < what.n) { const uint8_t b = what.d[i++]; len = len << 7 | (b & 127); if (!(b & 128)) break; } if (tag == 3) i += 3; else if (tag == 4) i += 13; else { if (tag == 5 && len && len <= what.n - i) h.aac.assign (what.d + i, what.d + i + len); break; } } if (h.aac.empty ()) return {};
+		const uint32_t same = sizes.u32 (4), many = sizes.u32 (8), chunks = (far ? far : near_).u32 (4), runs = sets.u32 (4), times = lasts.u32 (4); if ((!same && sizes.n < 12 + (size_t)many * 4) || many > 100000000) return {}; h.pieces.reserve (many); uint32_t run = 0, time = 0, left = lasts.u32 (8); int64_t when = 0;
+		for (uint32_t c = 0; c < chunks && h.pieces.size () < many; c++) { while (run + 1 < runs && sets.u32 (8 + (size_t)(run + 1) * 12) <= c + 1) run++; uint64_t at = far ? far.u64 (8 + (size_t)c * 8) : near_.u32 (8 + (size_t)c * 4); for (uint32_t k = sets.u32 (12 + (size_t)run * 12); k && h.pieces.size () < many; k--) { const uint32_t z = same ? same : sizes.u32 (12 + h.pieces.size () * 4); h.pieces.push_back ({at, z, when}); at += z; while (!left && time + 1 < times) left = lasts.u32 (8 + (size_t)++time * 8); when += lasts.u32 (12 + (size_t)time * 8); if (left) left--; } }
+		if (h.pieces.size () != many) return {}; all.push_back (std::move (h));
+	}
+	return all;
+}
 } // namespace nabbed

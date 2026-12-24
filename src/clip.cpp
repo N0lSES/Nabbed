@@ -1,5 +1,6 @@
 #include "clip.h"
 #include "encode.h"
+#include <initguid.h>
 #include <codecapi.h>
 #include <mfapi.h>
 #include <mferror.h>
@@ -16,13 +17,7 @@ static constexpr int64_t SECOND = 10000000;
 
 // ---------- Reading ----------
 static Com<IMFSourceReader> reader (const fs::path& p) { Com<IMFSourceReader> r; if (startMedia ()) if (FAILED (MFCreateSourceReaderFromURL (p.c_str (), nullptr, r.put ()))) r = {}; return r; }
-static std::vector<DWORD> streams (IMFSourceReader* r, const GUID& major)
-{
-	std::vector<DWORD> v; Com<IMFMediaType> t; for (DWORD i = 0; SUCCEEDED (r->GetNativeMediaType (i, 0, t.put ())); i++) { GUID g {}; t->GetGUID (MF_MT_MAJOR_TYPE, &g); if (g == major) v.push_back (i); } if (v.size () < 2 || major != MFMediaType_Audio) return v;
-	// Windows gives the sounds of an .mp4 last one first. The first one in the file, with everything in it, is the only one that's switched on, and that tells which way round they are
-	Com<IMFMediaSource> s; Com<IMFPresentationDescriptor> d; if (FAILED (r->GetServiceForStream ((DWORD)MF_SOURCE_READER_MEDIASOURCE, GUID_NULL, __uuidof (IMFMediaSource), s.out ())) || FAILED (s->CreatePresentationDescriptor (d.put ()))) return v;
-	const auto on = [&] (DWORD i) { BOOL yes = FALSE; Com<IMFStreamDescriptor> q; return SUCCEEDED (d->GetStreamDescriptorByIndex (i, &yes, q.put ())) && yes; }; if (on (v.back ()) && !on (v.front ())) std::reverse (v.begin (), v.end ()); return v;
-}
+static std::vector<DWORD> streams (IMFSourceReader* r, const GUID& major) { std::vector<DWORD> v; Com<IMFMediaType> t; for (DWORD i = 0; SUCCEEDED (r->GetNativeMediaType (i, 0, t.put ())); i++) { GUID g {}; t->GetGUID (MF_MT_MAJOR_TYPE, &g); if (g == major) v.push_back (i); } return v; }
 static void goTo (IMFSourceReader* r, double t) { PROPVARIANT q; PropVariantInit (&q); q.vt = VT_I8; q.hVal.QuadPart = (int64_t)(std::max (0.0, t) * SECOND); r->SetCurrentPosition (GUID_NULL, q); }
 ClipInfo clipInfo (const fs::path& p)
 {
@@ -51,11 +46,39 @@ private:
 	void fetch () { for (int tries = 0; tries < 10000; tries++) { DWORD f = 0; LONGLONG t = 0; Com<IMFSample> s; if (FAILED (r->ReadSample (at, 0, nullptr, &f, &t, s.put ())) || (f & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR))) return; if (f & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) shape (); if (s) { next = s; nextAt = t; return; } } }
 	Com<IMFSourceReader> r; DWORD at = 0; Com<IMFSample> now, next; int64_t nextAt = 0; int wide = 0, tall = 0;
 };
+DEFINE_GUID (AAC_DECODER, 0x32d186a7, 0x218f, 0x4c75, 0x88, 0x76, 0xdd, 0x77, 0x27, 0x3a, 0x89, 0x99);
+class Own // one sound out of a file with several, by its real place in it
+{
+public:
+	static std::unique_ptr<Own> make (const fs::path& p, int track, int64_t from)
+	{
+		std::unique_ptr<Own> o (new Own); o->f = _wfopen (p.c_str (), L"rb"); if (!o->f || !startMedia ()) return nullptr; auto all = soundsIn (o->f); if (all.size () < 2 || (size_t)track >= all.size ()) return nullptr; o->h = std::move (all[(size_t)track]);
+		if (FAILED (CoCreateInstance (AAC_DECODER, nullptr, CLSCTX_INPROC_SERVER, __uuidof (IMFTransform), o->t.out ()))) return nullptr; Com<IMFMediaType> in, out; if (FAILED (MFCreateMediaType (in.put ())) || FAILED (MFCreateMediaType (out.put ()))) return nullptr; Bytes u {0, 0, 0x29, 0, 0, 0, 0, 0, 0, 0, 0, 0}; u.insert (u.end (), o->h.aac.begin (), o->h.aac.end ());
+		in->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Audio); in->SetGUID (MF_MT_SUBTYPE, MFAudioFormat_AAC); in->SetUINT32 (MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000); in->SetUINT32 (MF_MT_AUDIO_NUM_CHANNELS, 2); in->SetUINT32 (MF_MT_AAC_PAYLOAD_TYPE, 0); in->SetUINT32 (MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29); in->SetBlob (MF_MT_USER_DATA, u.data (), (UINT32)u.size ());
+		out->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Audio); out->SetGUID (MF_MT_SUBTYPE, MFAudioFormat_PCM); out->SetUINT32 (MF_MT_AUDIO_BITS_PER_SAMPLE, 16); out->SetUINT32 (MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000); out->SetUINT32 (MF_MT_AUDIO_NUM_CHANNELS, 2); out->SetUINT32 (MF_MT_AUDIO_BLOCK_ALIGNMENT, 4); out->SetUINT32 (MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 192000);
+		if (FAILED (o->t->SetInputType (0, in.p, 0)) || FAILED (o->t->SetOutputType (0, out.p, 0))) return nullptr; MFT_OUTPUT_STREAM_INFO s {}; o->t->GetOutputStreamInfo (0, &s); o->size = std::max<DWORD> (s.cbSize, 16384); o->t->ProcessMessage (MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0); o->t->ProcessMessage (MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+		while (o->at + 1 < o->h.pieces.size () && o->h.pieces[o->at + 1].when <= from - 4096) o->at++; return o; // (a few before, so the first one that counts is whole)
+	}
+	~Own () { if (f) fclose (f); }
+	bool next (std::vector<int16_t>& d, int64_t& when)
+	{
+		for (;;)
+		{
+			MFT_OUTPUT_DATA_BUFFER o {}; DWORD st = 0; Com<IMFSample> s; Com<IMFMediaBuffer> m; if (FAILED (MFCreateSample (s.put ())) || FAILED (MFCreateMemoryBuffer (size, m.put ())) || FAILED (s->AddBuffer (m.p))) return false; o.pSample = s.p; const HRESULT hr = t->ProcessOutput (0, 1, &o, &st);
+			if (SUCCEEDED (hr)) { LONGLONG q = 0; BYTE* p = nullptr; DWORD n = 0; s->GetSampleTime (&q); if (FAILED (m->Lock (&p, nullptr, &n))) return false; d.assign ((const int16_t*)p, (const int16_t*)p + n / 2); m->Unlock (); when = (q * 48 + 5000) / 10000; if (n) return true; continue; }
+			if (hr != MF_E_TRANSFORM_NEED_MORE_INPUT || done) return false; if (at >= h.pieces.size ()) { done = true; t->ProcessMessage (MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); t->ProcessMessage (MFT_MESSAGE_COMMAND_DRAIN, 0); continue; }
+			const auto& c = h.pieces[at++]; Com<IMFSample> i; Com<IMFMediaBuffer> b; BYTE* p = nullptr; if (_fseeki64 (f, (int64_t)c.at, SEEK_SET) || FAILED (MFCreateMemoryBuffer (std::max (1u, c.size), b.put ())) || FAILED (b->Lock (&p, nullptr, nullptr))) return false; const bool ok = fread (p, 1, c.size, f) == c.size; b->Unlock (); b->SetCurrentLength (c.size); if (!ok || FAILED (MFCreateSample (i.put ())) || FAILED (i->AddBuffer (b.p))) return false; i->SetSampleTime (c.when * 10000 / 48); i->SetSampleDuration (1024 * 10000 / 48); if (FAILED (t->ProcessInput (0, i.p, 0))) return false;
+		}
+	}
+private:
+	FILE* f = nullptr; Heard h; size_t at = 0; Com<IMFTransform> t; DWORD size = 0; bool done = false;
+};
 class Sounds // one sound of a video, a bit at a time
 {
 public:
-	Sounds (const fs::path& p, int track, double from) : r (reader (p)), pos ((int64_t)std::llround (from * 48000))
+	Sounds (const fs::path& p, int track, double from) : pos ((int64_t)std::llround (from * 48000))
 	{
+		own = Own::make (p, track, pos); if (own) return; r = reader (p); // (one sound, or a file from somewhere else)
 		if (!r) return; const auto v = streams (r.p, MFMediaType_Audio); if ((size_t)track >= v.size ()) { r = {}; return; } at = v[(size_t)track]; r->SetStreamSelection ((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); r->SetStreamSelection (at, TRUE); Com<IMFMediaType> t; MFCreateMediaType (t.put ());
 		t->SetGUID (MF_MT_MAJOR_TYPE, MFMediaType_Audio); t->SetGUID (MF_MT_SUBTYPE, MFAudioFormat_PCM); t->SetUINT32 (MF_MT_AUDIO_BITS_PER_SAMPLE, 16); t->SetUINT32 (MF_MT_AUDIO_SAMPLES_PER_SECOND, 48000); t->SetUINT32 (MF_MT_AUDIO_NUM_CHANNELS, 2); if (FAILED (r->SetCurrentMediaType (at, nullptr, t.p))) { r = {}; return; } if (from > 0) goTo (r.p, from);
 	}
@@ -72,9 +95,10 @@ public:
 private:
 	bool fetch ()
 	{
+		if (own) { if (own->next (have, haveAt)) { used = 0; return true; } own.reset (); have.clear (); used = 0; return false; }
 		while (r) { DWORD f = 0; LONGLONG t = 0; Com<IMFSample> s; if (FAILED (r->ReadSample (at, 0, nullptr, &f, &t, s.put ())) || (f & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR))) { r = {}; return false; } Com<IMFMediaBuffer> b; BYTE* d = nullptr; DWORD n = 0; if (!s || FAILED (s->ConvertToContiguousBuffer (b.put ())) || FAILED (b->Lock (&d, nullptr, &n))) continue; have.assign ((const int16_t*)d, (const int16_t*)d + n / 2); b->Unlock (); used = 0; haveAt = (t * 48 + 5000) / 10000; return true; } return false;
 	}
-	Com<IMFSourceReader> r; DWORD at = 0; std::vector<int16_t> have; size_t used = 0; int64_t haveAt = 0, pos;
+	std::unique_ptr<Own> own; Com<IMFSourceReader> r; DWORD at = 0; std::vector<int16_t> have; size_t used = 0; int64_t haveAt = 0, pos;
 };
 Image frameAt (const fs::path& p, double t)
 {
