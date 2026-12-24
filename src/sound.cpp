@@ -8,15 +8,8 @@
 #include <cwctype>
 #include <map>
 #include <set>
-#if __has_include(<audioclientactivationparams.h>)
-#include <audioclientactivationparams.h>
-#else
-enum AUDIOCLIENT_ACTIVATION_TYPE { AUDIOCLIENT_ACTIVATION_TYPE_DEFAULT, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK };
-enum PROCESS_LOOPBACK_MODE { PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE };
-struct AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { DWORD TargetProcessId; PROCESS_LOOPBACK_MODE ProcessLoopbackMode; };
-struct AUDIOCLIENT_ACTIVATION_PARAMS { AUDIOCLIENT_ACTIVATION_TYPE ActivationType; AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS ProcessLoopbackParams; };
-#define VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK L"VAD\\Process_Loopback"
-#endif
+// (what audioclientactivationparams.h says, which only newer Windows headers let us see)
+struct Loopback { int kind = 1; DWORD process = 0; int mode = 0; }; // kind 1: the sound of a process. mode 0: with what it started
 
 namespace nabbed
 {
@@ -54,8 +47,8 @@ struct Listener::Ear
 		if (pid)
 		{
 			using F = HRESULT (STDAPICALLTYPE*) (LPCWSTR, REFIID, PROPVARIANT*, IActivateAudioInterfaceCompletionHandler*, IActivateAudioInterfaceAsyncOperation**); static const auto go = (F)(void*)GetProcAddress (LoadLibraryW (L"mmdevapi.dll"), "ActivateAudioInterfaceAsync"); if (!go) { why = E_NOTIMPL; return false; }
-			AUDIOCLIENT_ACTIVATION_PARAMS a {}; a.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK; a.ProcessLoopbackParams.TargetProcessId = pid; a.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE; PROPVARIANT v {}; v.vt = VT_BLOB; v.blob.cbSize = sizeof a; v.blob.pBlobData = (BYTE*)&a;
-			Com<IActivateAudioInterfaceAsyncOperation> op; Com<IUnknown> u; auto* h = new Answer; HRESULT got = E_FAIL; why = go (VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof (IAudioClient), &v, h, op.put ()); if (SUCCEEDED (why)) { why = WaitForSingleObject (h->done, 3000) == WAIT_OBJECT_0 ? op->GetActivateResult (&got, u.put ()) : E_FAIL; if (SUCCEEDED (why)) why = got; } h->Release ();
+			Loopback a; a.process = pid; PROPVARIANT v {}; v.vt = VT_BLOB; v.blob.cbSize = sizeof a; v.blob.pBlobData = (BYTE*)&a;
+			Com<IActivateAudioInterfaceAsyncOperation> op; Com<IUnknown> u; auto* h = new Answer; HRESULT got = E_FAIL; why = go (L"VAD\\Process_Loopback", __uuidof (IAudioClient), &v, h, op.put ()); if (SUCCEEDED (why)) { why = WaitForSingleObject (h->done, 3000) == WAIT_OBJECT_0 ? op->GetActivateResult (&got, u.put ()) : E_FAIL; if (SUCCEEDED (why)) why = got; } h->Release ();
 			if (FAILED (why) || !u || FAILED (why = u.as (client))) return false; why = client->Initialize (AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | any, 2000000, 0, &f, nullptr);
 		}
 		else
