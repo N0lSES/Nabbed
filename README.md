@@ -2,13 +2,13 @@
 <h1 align="center">Nabbed</h1>
 <p align="center">Saves the good bit after it's happened. Records the rest if you ask it to.</p>
 
-Nabbed sits by the clock and holds on to the last while of whatever you're playing. Something good happens, you press **Alt + F10**, and it's a clip. It's laid out like OBS, so scenes, sources and a mixer are there when you want them, and out of the way when you don't.
+Nabbed sits by the clock and holds on to the last while of whatever you're playing. Something good happens, you press **Alt + F9**, and it's a clip. Press it twice for the last 2 minutes. It's laid out like OBS, so scenes, sources and a mixer are there when you want them, and out of the way when you don't.
 
 - **The last 15 seconds to 5 minutes**, saved with one press. Nothing is written to the disk until then.
-- **Record everything** with Alt + R. If the PC crashes, the recording is still there.
+- **Record everything** with Alt + F10. If the PC crashes, the recording is still there.
 - **Scenes and sources**: a game, a window, a screen, a camera, a picture, words, or the song that's playing.
 - **Every sound apart**: the game, voice chat, your mic and music each get a track, so you can turn one down later.
-- **Over the game**: a note when something's saved, a small menu on Alt + N, and Alt + M marks a moment to find later.
+- **Over the game**: a note when something's saved, a small menu on Alt + N, and Alt + F11 marks a moment to find later.
 - **Trim it**: cut the ends, make it tall for a phone, fit it into 10 MB, copy, paste.
 - **Sends to friends** through [Nabbit](https://github.com/N0lSES/Nabbit), if you have it.
 

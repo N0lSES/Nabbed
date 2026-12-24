@@ -25,7 +25,7 @@ jobs:
         run: |
           $p = Start-Process build/Release/Nabbed.exe -ArgumentList "--check", "$pwd\look", "$pwd\tests\pictures" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Nabbed did not finish" }
-          "exit code $($p.ExitCode)"; Get-Content look/why.txt -ErrorAction SilentlyContinue; Get-ChildItem look/web*.txt | ForEach-Object { "$($_.Name): $(Get-Content $_)" }
+          "exit code $($p.ExitCode)"; Get-Content look/why.txt -ErrorAction SilentlyContinue; Get-Content look/data/log.txt -ErrorAction SilentlyContinue; Get-ChildItem look/web*.txt | ForEach-Object { "$($_.Name): $(Get-Content $_)" }
           if ($p.ExitCode -ne 0) { throw "It stopped" }
           Get-Item build/Release/Nabbed.exe | Select-Object Length
       - name: Play the files with something that isn't Windows

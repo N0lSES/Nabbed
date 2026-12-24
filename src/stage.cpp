@@ -15,11 +15,13 @@ HWND findWindow (const std::string& t)
 	const auto bar = t.find ('|'); const std::wstring path = wide (t.substr (0, bar)), title = bar == std::string::npos ? L"" : wide (t.substr (bar + 1)); HWND near_ = nullptr; for (const auto& w : windows ()) if (_wcsicmp (w.path.c_str (), path.c_str ()) == 0) { if (w.title == title) return w.h; if (!near_) near_ = w.h; } return near_;
 }
 
+void hurry (const wchar_t* as) { using F = HANDLE (WINAPI*) (LPCWSTR, LPDWORD); static const auto f = (F)(void*)GetProcAddress (LoadLibraryExW (L"avrt.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), "AvSetMmThreadCharacteristicsW"); DWORD n = 0; if (f) f (as, &n); }
 bool Stage::start (int a, int b)
 {
 	for (const auto t : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP}) for (const UINT f : {(UINT)D3D11_CREATE_DEVICE_VIDEO_SUPPORT, 0u}) if (!dev && SUCCEEDED (D3D11CreateDevice (nullptr, t, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | f, nullptr, 0, D3D11_SDK_VERSION, dev.put (), nullptr, ctx.put ()))) warp = t == D3D_DRIVER_TYPE_WARP;
 	if (!dev) return false; Com<ID3D10Multithread> m; if (SUCCEEDED (dev.as (m))) m->SetMultithreadProtected (TRUE);
 	Com<IDXGIDevice> g; Com<ID2D1Factory1> f; Com<ID2D1Device> d; if (FAILED (dev.as (g)) || FAILED (Ui::get ().d2d.as (f)) || FAILED (f->CreateDevice (g.p, d.put ())) || FAILED (d->CreateDeviceContext (D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2.put ()))) return false;
+	{ using F = LONG (APIENTRY*) (HANDLE, int); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); if (f && f (GetCurrentProcess (), 4)) f (GetCurrentProcess (), 3); Com<IDXGIDevice1> late; if (SUCCEEDED (dev.as (late))) late->SetMaximumFrameLatency (16); } // (high, or a bit above the rest where Windows won't have that)
 	g->SetGPUThreadPriority (7); // (what OBS does too: a game that uses all of the card would leave nothing for this otherwise)
 	d2->SetTextAntialiasMode (D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); return size (a, b);
 }
@@ -65,7 +67,7 @@ void Stage::draw (const Game& game, bool pointer)
 	for (auto i = scene.has.rbegin (); i != scene.has.rend (); ++i)
 	{
 		const Source& s = *i; if (!s.shown) continue; Live& l = live[s.id]; const Area box {s.x, s.y, s.w, s.h}; const auto px = [&] (const Area& a) { return D2D1_RECT_F {(float)(a.x * w), (float)(a.y * h), (float)((a.x + a.w) * w), (float)((a.y + a.h) * h)}; };
-		if (l.bmp) { const Area a = fitInside (box, l.shape, shape); const auto r = px (a); const auto z = l.bmp->GetPixelSize (); const bool same = std::abs (r.right - r.left - (float)z.width) < 1 && std::abs (r.bottom - r.top - (float)z.height) < 1; d2->DrawBitmap (l.bmp.p, &r, 1, same ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr); places[s.id] = a; empty = false; }
+		if (l.bmp) { const Area a = fitInside (box, l.shape, shape); const auto r = px (a); const auto z = l.bmp->GetPixelSize (); const bool same = std::abs (r.right - r.left - (float)z.width) < 1 && std::abs (r.bottom - r.top - (float)z.height) < 1; d2->DrawBitmap (l.bmp.p, &r, 1, same ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, nullptr, nullptr); places[s.id] = a; empty = false; }
 		else if (s.kind == "words" && !s.target.empty ())
 		{
 			const auto r = px (box); const std::wstring words = wide (s.target); float f = (r.bottom - r.top) * 0.6f; const float room = r.right - r.left, is = c.width (words, f, false, true); if (is > room * 0.96f && is > 0) f *= room * 0.96f / is; c.text (words, r, std::max (4.f, std::floor (f)), colour::text, false, Side::middle, true); places[s.id] = box; empty = false;

@@ -55,13 +55,14 @@ static std::vector<Com<IMFActivate>> encoders (ID3D11Device* dev, bool card)
 }
 std::wstring Pack::tried;
 std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
+void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; bad = true; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; }
 std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
-	if (!startMedia () || !dev) return nullptr;
+	tried.clear (); if (!startMedia () || !dev) return nullptr;
 	for (const bool card : {true, false}) for (const auto& a : encoders (dev, card))
 	{
-		if (skip-- > 0) continue; std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; Com<IMFTransform> t; if (FAILED (a->ActivateObject (__uuidof (IMFTransform), t.out ()))) continue;
-		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); p->name = n; if (p->start (dev, t.p)) return p;
+		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
+		wchar_t c[12]; swprintf (c, 12, L"%08lX", (unsigned long)hr); tried += std::wstring (n) + L" wouldn't start " + (p->why.empty () ? std::wstring (c) : p->why) + L"; ";
 	}
 	return nullptr;
 }
@@ -86,7 +87,8 @@ bool Pack::start (ID3D11Device* d, IMFTransform* x)
 		Com<ICodecAPI> k; if (FAILED (t.as (k))) return; const auto set = [&] (const GUID& g, UINT32 v) { VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = v; k->SetValue (&g, &q); }; VARIANT yes; VariantInit (&yes); yes.vt = VT_BOOL; yes.boolVal = VARIANT_TRUE;
 		set (CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR); set (CODECAPI_AVEncCommonMeanBitRate, (UINT32)want.bits); set (CODECAPI_AVEncCommonMaxBitRate, (UINT32)std::min (want.bits * 1.5, 2e8)); set (CODECAPI_AVEncMPVGOPSize, (UINT32)want.fps); set (CODECAPI_AVEncMPVDefaultBPictureCount, 0); k->SetValue (&CODECAPI_AVLowLatencyMode, &yes); // (a picture a second that can start a video: that's how closely a clip can be cut)
 	};
-	tune (); if (FAILED (t->SetOutputType (0, o.p, 0)) || FAILED (t->SetInputType (0, i.p, 0))) return false; tune ();
+	if (!card) { Com<ICodecAPI> k; VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = 0; if (SUCCEEDED (t.as (k))) k->SetValue (&CODECAPI_AVEncCommonQualityVsSpeed, &q); } // (by the processor: quick before pretty, as a game needs it more)
+	tune (); HRESULT hr = t->SetOutputType (0, o.p, 0); if (SUCCEEDED (hr)) hr = t->SetInputType (0, i.p, 0); if (FAILED (hr)) { wrong (L"the format", hr); return false; } tune ();
 	MFT_OUTPUT_STREAM_INFO s {}; if (FAILED (t->GetOutputStreamInfo (0, &s))) return false; own = (s.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0; size = std::max<DWORD> (s.cbSize, (DWORD)(w * h * 3 / 2));
 	return SUCCEEDED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)) && SUCCEEDED (t->ProcessMessage (MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
 }
@@ -109,7 +111,7 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 }
 bool Pack::give (ID3D11Texture2D* p, int64_t n)
 {
-	pump (); if (bad || waiting.size () >= 8) return false; auto s = sample (p); if (!s) { bad = true; return false; }
+	pump (); if (bad || waiting.size () >= 8) return false; auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
 	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); waiting.push_back ({std::move (s), n}); given++; pump (); return true;
 }
 void Pack::pump ()
@@ -117,10 +119,10 @@ void Pack::pump ()
 	const auto in = [&]
 	{
 		if (wantKey) { Com<ICodecAPI> k; VARIANT q; VariantInit (&q); q.vt = VT_UI4; q.ulVal = 1; if (SUCCEEDED (t.as (k))) k->SetValue (&CODECAPI_AVEncVideoForceKeyFrame, &q); wantKey = false; }
-		const HRESULT hr = t->ProcessInput (0, waiting.front ().first.p, 0); if (hr == MF_E_NOTACCEPTING) return false; if (FAILED (hr)) { bad = true; return false; } waiting.pop_front (); return true;
+		const HRESULT hr = t->ProcessInput (0, waiting.front ().first.p, 0); if (hr == MF_E_NOTACCEPTING) return false; if (FAILED (hr)) { wrong (L"taking a picture", hr); return false; } waiting.pop_front (); return true;
 	};
 	if (!events) { while (!waiting.empty () && !bad) { const bool took = in (); while (!bad && out ()) {} if (!took) break; } return; }
-	for (int i = 0; i < 64 && !bad; i++) { Com<IMFMediaEvent> e; MediaEventType k = MEUnknown; if (FAILED (events->GetEvent (MF_EVENT_FLAG_NO_WAIT, e.put ()))) break; e->GetType (&k); if (k == METransformNeedInput) needs++; else if (k == METransformHaveOutput) out (); else if (k == MEError) bad = true; }
+	for (int i = 0; i < 64 && !bad; i++) { Com<IMFMediaEvent> e; MediaEventType k = MEUnknown; if (FAILED (events->GetEvent (MF_EVENT_FLAG_NO_WAIT, e.put ()))) break; e->GetType (&k); if (k == METransformNeedInput) needs++; else if (k == METransformHaveOutput) out (); else if (k == MEError) { HRESULT hr = S_OK; e->GetStatus (&hr); wrong (L"it said so", hr); } }
 	while (needs > 0 && !waiting.empty () && !bad) if (in ()) needs--; else break;
 }
 bool Pack::out ()
@@ -129,7 +131,8 @@ bool Pack::out ()
 	{
 		MFT_OUTPUT_DATA_BUFFER b {}; DWORD st = 0; Com<IMFSample> s; Com<IMFMediaBuffer> m; if (!own) { if (FAILED (MFCreateSample (s.put ())) || FAILED (MFCreateMemoryBuffer (size, m.put ())) || FAILED (s->AddBuffer (m.p))) { bad = true; return false; } b.pSample = s.p; }
 		const HRESULT hr = t->ProcessOutput (0, 1, &b, &st); if (own) s.p = b.pSample; if (b.pEvents) b.pEvents->Release (); if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) return false;
-		if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { Com<IMFMediaType> q; if (FAILED (t->GetOutputAvailableType (0, 0, q.put ())) || FAILED (t->SetOutputType (0, q.p, 0))) { bad = true; return false; } continue; } if (FAILED (hr) || !s) { bad = true; return false; }
+		if (hr == MF_E_TRANSFORM_STREAM_CHANGE) { Com<IMFMediaType> q; if (FAILED (t->GetOutputAvailableType (0, 0, q.put ())) || FAILED (t->SetOutputType (0, q.p, 0))) { wrong (L"a new format", hr); return false; } if (events) return true; continue; } // (one on a card says when it has something: asking sooner is an error)
+		if (FAILED (hr)) { wrong (L"giving a picture", hr); return false; } if (!s) return false;
 		Com<IMFMediaBuffer> all; BYTE* d = nullptr; DWORD n = 0; LONGLONG when = 0; s->GetSampleTime (&when); if (FAILED (s->ConvertToContiguousBuffer (all.put ())) || FAILED (all->Lock (&d, nullptr, &n))) { bad = true; return false; }
 		Packet p; auto v = std::make_shared<Bytes> (unpackPicture (d, n, sps, pps, p.key)); all->Unlock ();
 		if (sps.empty ()) { Com<IMFMediaType> q; UINT32 k = 0; if (SUCCEEDED (t->GetOutputCurrentType (0, q.put ())) && SUCCEEDED (q->GetBlobSize (MF_MT_MPEG_SEQUENCE_HEADER, &k)) && k) { Bytes h (k); bool no = false; q->GetBlob (MF_MT_MPEG_SEQUENCE_HEADER, h.data (), k, nullptr); unpackPicture (h.data (), k, sps, pps, no); } }

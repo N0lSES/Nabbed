@@ -4,6 +4,7 @@
 #include <mfapi.h>
 #include <mfreadwrite.h>
 #include <cwctype>
+#include <map>
 #include <set>
 
 namespace nabbed
@@ -43,10 +44,14 @@ std::vector<Screen> screens ()
 	std::sort (v.begin (), v.end (), [] (const Screen& a, const Screen& b) { return a.main != b.main ? a.main : a.box.x < b.box.x; }); int n = 0; for (auto& s : v) s.name = L"Screen " + std::to_wstring (++n) + (s.main ? L", your main one" : L""); return v;
 }
 static std::wstring pathOf (DWORD id) { const HANDLE p = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id); if (!p) return {}; wchar_t f[1024]; DWORD n = 1024; const bool ok = QueryFullProcessImageNameW (p, 0, f, &n); CloseHandle (p); return ok ? std::wstring (f, n) : L""; }
-static std::wstring described (const std::wstring& f) // what a program calls itself
+static std::wstring readName (const std::wstring& f)
 {
 	DWORD no = 0; const DWORD size = GetFileVersionInfoSizeW (f.c_str (), &no); if (!size) return {}; std::vector<char> d (size); struct Lang { WORD l, c; }* lang = nullptr; UINT k = 0;
 	if (GetFileVersionInfoW (f.c_str (), 0, size, d.data ()) && VerQueryValueW (d.data (), L"\\VarFileInfo\\Translation", (void**)&lang, &k) && k >= sizeof (Lang)) { wchar_t q[64]; swprintf (q, 64, L"\\StringFileInfo\\%04x%04x\\FileDescription", lang->l, lang->c); wchar_t* s = nullptr; if (VerQueryValueW (d.data (), q, (void**)&s, &k) && k > 1 && s && *s && wcslen (s) < 48) return s; } return {};
+}
+static std::wstring described (const std::wstring& f) // what a program calls itself. Read once: it's slow, and this is asked twice a second
+{
+	static std::mutex lock; static std::map<std::wstring, std::wstring> known; { std::lock_guard l (lock); if (const auto i = known.find (f); i != known.end ()) return i->second; } auto n = readName (f); std::lock_guard l (lock); return known[f] = std::move (n);
 }
 Window windowOf (HWND h)
 {

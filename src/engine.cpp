@@ -49,9 +49,9 @@ Status Engine::status () { std::lock_guard l (lock); Status s = st; s.held = spe
 Image Engine::shot (int w) { Image i; const HANDLE e = CreateEventW (nullptr, TRUE, FALSE, nullptr); { std::lock_guard l (lock); copies.push_back ({w, &i, e}); } if (WaitForSingleObject (e, 2000) != WAIT_OBJECT_0) { std::lock_guard l (lock); std::erase_if (copies, [&] (const Copy& c) { return c.done == e; }); } CloseHandle (e); return i; }
 void Engine::mark () { std::lock_guard l (lock); marks.push_back (nabbed::now ()); if (marks.size () > 5000) marks.erase (marks.begin ()); }
 std::vector<double> Engine::marksIn (double a, double b) const { std::vector<double> v; for (const double m : marks) if (m >= a && m <= b) v.push_back (m - a); return v; }
-bool Engine::save (double s, const fs::path& to)
+bool Engine::save (double s, const fs::path& to, double when)
 {
-	Image look = shot (640); std::lock_guard l (lock); if (!speak || held.seconds () < 0.5) return false; asks.push_back ({nabbed::now (), s, to, std::move (look), now_.name}); return true;
+	Image look = shot (640); std::lock_guard l (lock); if (!speak || held.seconds () < 0.5) return false; asks.push_back ({when > 0 ? when : nabbed::now (), s, to, std::move (look), now_.name}); return true;
 }
 bool Engine::record (const fs::path& to) { std::lock_guard l (lock); if (roll || quit) return false; roll = std::make_unique<Roll> (); roll->to = to; roll->asked = nabbed::now (); roll->game = now_.name; rolling = true; return true; }
 void Engine::stop () { std::lock_guard l (lock); if (roll && !roll->end) roll->end = nabbed::now (); rolling = false; }
@@ -91,6 +91,7 @@ void Engine::heard (int64_t a, const float* const each[], const float* mix)
 bool Engine::begin () // the encoder, and everything that goes with it
 {
 	const Pack::Want w {stage.w, stage.h, have.fps, bitsFor (stage.w, stage.h, have.fps, have.quality)}; auto p = Pack::make (stage.dev.p, w, skip); std::lock_guard l (lock); pack = std::move (p); last = -1; held.clear ();
+	if (out.log) out.log ((pack ? L"started: " + pack->name + (pack->card ? L" (card)" : L" (processor)") + (stage.warp ? L", drawn by the processor" : L"") : std::wstring (L"no encoder")) + L", " + std::to_wstring (w.w) + L"x" + std::to_wstring (w.h) + L" at " + std::to_wstring (w.fps) + (Pack::tried.empty () ? L"" : L". " + Pack::tried)); missedBefore = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0;
 	if (!pack) { st.problem = L"Windows couldn't make the video. Some versions need the Media Feature Pack."; return false; }
 	names = {"Everything"}; from = {-1}; for (int c = 0; c < CHANNELS; c++) if (have.track[c] && !ears->leave[c]) { names.push_back (CHANNEL[c]); from.push_back (c); } voices.clear (); block = -1; speak = true; st.card = pack->card; st.encoder = pack->name; st.problem.clear (); st.missed = 0; return true;
 }
@@ -101,7 +102,7 @@ void Engine::end (bool keepRoll)
 }
 void Engine::run ()
 {
-	CoInitializeEx (nullptr, COINIT_MULTITHREADED); SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_ABOVE_NORMAL); timer = CreateWaitableTimerExW (nullptr, nullptr, 2 /* high resolution */, TIMER_ALL_ACCESS); if (!timer) timer = CreateWaitableTimerW (nullptr, FALSE, nullptr);
+	CoInitializeEx (nullptr, COINIT_MULTITHREADED); SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_HIGHEST); hurry (L"Capture"); timer = CreateWaitableTimerExW (nullptr, nullptr, 2 /* high resolution */, TIMER_ALL_ACCESS); if (!timer) timer = CreateWaitableTimerW (nullptr, FALSE, nullptr);
 	while (!quit)
 	{
 		if (stage.start (1280, 720)) { while (!quit && !stage.lost ()) turn (); } else { { std::lock_guard l (lock); st.problem = L"The graphics card couldn't be used."; } Sleep (2000); }
@@ -125,18 +126,20 @@ void Engine::turn ()
 	if (packing && !pack && !begin ()) { { std::lock_guard l (lock); if (roll) { Kept k; k.whole = true; k.problem = st.problem; std::thread ([this, k] { out.kept (k); }).detach (); roll.reset (); rolling = false; } } Sleep (1000); return; }
 	const int fps = packing ? have.fps : 30; int64_t n = (int64_t)(nabbed::now () * fps); if (startedAt != fps) { startedAt = fps; last = n - 1; }
 	if (n <= last) { LARGE_INTEGER w; w.QuadPart = -(int64_t)std::max (1000.0, ((double)(last + 1) / fps - nabbed::now ()) * 1e7); SetWaitableTimer (timer, &w, 0, nullptr, nullptr, FALSE); WaitForSingleObject (timer, 100); n = (int64_t)(nabbed::now () * fps); if (n <= last) return; }
-	const int64_t skipped = last < 0 ? 0 : n - last - 1; last = n; stage.draw (g, have.pointer); frames++;
+	const int64_t skipped = last < 0 ? 0 : n - last - 1; last = n; const double t0 = nabbed::now (); stage.draw (g, have.pointer); frames++;
 	if (pack)
 	{
 		bool full = false; { std::lock_guard l (lock); if (roll && !roll->file) pack->key (); } full = !pack->give (stage.picture (), n); auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
-		if (roll && roll->file && roll->file->failed ()) { roll->end = 0.001; rolling = false; } if (!asks.empty () && nabbed::now () - asks.front ().at > 2) settle (nabbed::now ()); // (no sound to wait for)
+		if (roll && roll->file && roll->file->failed ()) { roll->end = 0.001; rolling = false; } if (!asks.empty () && nabbed::now () - asks.front ().at > 3) settle (nabbed::now ()); // (no sound to wait for)
 		if (roll && roll->end && nabbed::now () - roll->end > 2) settle (nabbed::now ());
 	}
-	if (pack && pack->broken ()) { skip++; end (true); } // (the next way of doing it, then)
+	if (pack && pack->broken ()) { if (out.log) out.log (L"stopped: " + pack->name + L", " + pack->why); if (!pack->worked () || ++broke > 3) { skip++; broke = 0; } end (true); } // (once more if it did work, and then the next way of doing it)
+	const double took = nabbed::now () - t0; slowest = std::max (slowest, took); packedFrames++;
+	if (pack && nabbed::now () - logAt >= 30 && out.log) { int64_t m; { std::lock_guard l (lock); m = st.missed; } wchar_t s[120]; swprintf (s, 120, L"%.0f fps, %lld missed, slowest %.0f ms%ls", packedFrames / (nabbed::now () - logAt), (long long)(m - missedBefore), slowest * 1000, seen ? L", window open" : L""); out.log (s); missedBefore = m; logAt = nabbed::now (); slowest = 0; packedFrames = 0; }
 	{
 		std::vector<Copy> todo; { std::lock_guard l (lock); todo = std::exchange (copies, {}); where = stage.places; st.empty = stage.empty; st.w = stage.w; st.h = stage.h; if (t - fpsAt >= 1) { st.fps = (int)std::lround (frames / (t - fpsAt)); frames = 0; fpsAt = t; } if (roll && roll->file && !*roll->look && nabbed::now () - roll->asked > 1.5) *roll->look = stage.copy (640); for (auto& q : todo) { *q.to = stage.copy (q.w ? q.w : stage.w); SetEvent (q.done); } }
 	}
-	if (seen) show ();
+	if (seen && (!pack || nabbed::now () - shownWhen > 0.03)) { shownWhen = nabbed::now (); show (); } // (30 a second is plenty for looking)
 	std::vector<std::unique_ptr<Writer>> gone; { std::lock_guard l (lock); if (writing.size () > 6) { gone.push_back (std::move (writing.front ())); writing.erase (writing.begin ()); } }
 }
 void Engine::show () // the preview
@@ -151,13 +154,13 @@ void Engine::show () // the preview
 	else if (a != chainW || b != chainH) { if (FAILED (chain->ResizeBuffers (0, a, b, DXGI_FORMAT_UNKNOWN, 0))) { chain = {}; return; } chainW = a; chainH = b; }
 	{
 		Com<IDXGISurface> s; Com<ID2D1Bitmap1> k; if (FAILED (chain->GetBuffer (0, __uuidof (IDXGISurface), s.out ()))) return; D2D1_BITMAP_PROPERTIES1 p {}; p.pixelFormat = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}; p.dpiX = p.dpiY = 96; p.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW; auto* d = stage.d2.p; if (FAILED (d->CreateBitmapFromDxgiSurface (s.p, &p, k.put ()))) return;
-		d->SetTarget (k.p); d->BeginDraw (); const D2D1_RECT_F all {0, 0, (float)a, (float)b}; d->DrawBitmap (stage.whole.p, &all, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+		d->SetTarget (k.p); d->BeginDraw (); const D2D1_RECT_F all {0, 0, (float)a, (float)b}; d->DrawBitmap (stage.whole.p, &all, 1, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, nullptr, nullptr);
 		const Canvas c (d); if (const auto i = stage.places.find (id); i != stage.places.end ())
 		{
 			const float z = (float)GetDpiForWindow (v) / 96; const Area& q = i->second; const D2D1_RECT_F e {(float)(q.x * a), (float)(q.y * b), (float)((q.x + q.w) * a), (float)((q.y + q.h) * b)}; c.frame (e, colour::red, std::max (1.f, 2 * z)); const float n = 5 * z; for (const float x : {e.left, e.right}) for (const float y : {e.top, e.bottom}) { const float px = std::clamp (x, n, (float)a - n), py = std::clamp (y, n, (float)b - n); const D2D1_RECT_F f {px - n, py - n, px + n, py + n}; c.fill (f, colour::white); c.frame (f, colour::red, 2 * z); }
 		}
 		d->EndDraw (); d->SetTarget (nullptr);
 	}
-	chain->Present (0, 0);
+	chain->Present (0, DXGI_PRESENT_DO_NOT_WAIT); // (a busy card would hold up the recording otherwise)
 }
 } // namespace nabbed

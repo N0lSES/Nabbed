@@ -23,14 +23,14 @@ public:
 	~Pack ();
 	std::wstring why; // what went wrong
 	static std::wstring tried; // the ones that wouldn't start
-	int64_t out_ () const { return made; }
+	bool worked () const { return made > 30; }
 	bool card = false; std::wstring name; Bytes sps, pps; // sps, pps: known once the first picture is out
 	bool give (ID3D11Texture2D* picture, int64_t n); // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
 	std::vector<Packet> take (); // what's ready
 	void key () { wantKey = true; } // the next one can start a video
-	bool broken () const { return bad || given > 90 + made + (int64_t)waiting.size (); } // (nothing's coming out)
+	bool broken () { if (!bad && given > 90 + made + (int64_t)waiting.size ()) wrong (L"nothing came out", S_OK); return bad; } // (nothing's coming out)
 private:
-	bool start (ID3D11Device*, IMFTransform*); void pump (); bool out (); Com<IMFSample> sample (ID3D11Texture2D*);
+	void wrong (const wchar_t* what, HRESULT); bool start (ID3D11Device*, IMFTransform*); void pump (); bool out (); Com<IMFSample> sample (ID3D11Texture2D*);
 	Want want; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IMFTransform> t; Com<IMFMediaEventGenerator> events; Com<IMFDXGIDeviceManager> manager; std::deque<std::pair<Com<IMFSample>, int64_t>> waiting; int needs = 0; bool bad = false, wantKey = true, own = false; int64_t given = 0, made = 0; DWORD size = 0; std::vector<Packet> ready;
 	Com<ID3D11VideoDevice> vd; Com<ID3D11VideoContext> vc; Com<ID3D11VideoProcessorEnumerator> ve; Com<ID3D11VideoProcessor> vp; struct Slot { Com<ID3D11Texture2D> tex; Com<ID3D11VideoProcessorOutputView> view; }; std::vector<Slot> slots; size_t at = 0; std::map<ID3D11Texture2D*, Com<ID3D11VideoProcessorInputView>> from; Com<ID3D11Texture2D> read;
 };

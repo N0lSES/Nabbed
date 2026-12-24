@@ -64,4 +64,5 @@ struct Image
 	explicit operator bool () const { return w > 0 && h > 0; }
 };
 using Picture = std::shared_ptr<const Image>;
+void hurry (const wchar_t* as); // this thread can't wait: Windows gives it its turn even when a game wants everything. as: "Capture" or "Audio"
 } // namespace nabbed

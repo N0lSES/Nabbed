@@ -12,7 +12,7 @@
 
 using namespace nabbed;
 enum : UINT { TRAY = WM_APP + 11, REAP, KEPT, OPEN, MADE, SPLIT, GAMED };
-enum : UINT_PTR { BIN = 1, BEAT, TEMP, PART, SOON };
+enum : UINT_PTR { BIN = 1, BEAT, TEMP, PART, TWICE };
 static constexpr double MOST = 10; // MB a friend can get
 static constexpr int64_t HALF_HOUR = 1800;
 
@@ -30,7 +30,7 @@ public:
 	{
 		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbed"; RegisterClassExW (&c); hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbed", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); /* never shown */ if (!store.set.welcomed && !testing) store.set.hold = false; // (not before it's been asked about)
 		c.lpfnWndProc = viewProc; c.lpszClassName = L"NabbedView"; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.hbrBackground = (HBRUSH)GetStockObject (BLACK_BRUSH); RegisterClassExW (&c);
-		engine = std::make_unique<Engine> (Engine::Out {[this] (Kept k) { auto* p = new Kept (std::move (k)); if (!PostMessageW (hwnd, KEPT, 0, (LPARAM)p)) delete p; }, [this] (const std::wstring& g) { return wholePlace (g); }, nullptr, [this] { PostMessageW (hwnd, GAMED, 0, 0); }}); apply ();
+		engine = std::make_unique<Engine> (Engine::Out {[this] (Kept k) { auto* p = new Kept (std::move (k)); if (!PostMessageW (hwnd, KEPT, 0, (LPARAM)p)) delete p; }, [this] (const std::wstring& g) { return wholePlace (g); }, nullptr, [this] { PostMessageW (hwnd, GAMED, 0, 0); }, [this] (const std::wstring& t) { log (t); }}); apply ();
 	}
 	~App () { job.reset (); split.reset (); empty (); engine.reset (); }
 	HWND hwnd = nullptr; Store store; std::unique_ptr<Engine> engine; const bool testing;
@@ -63,7 +63,7 @@ private:
 	}
 	void welcome ()
 	{
-		TASKDIALOGCONFIG t {}; t.cbSize = sizeof t; t.hInstance = GetModuleHandleW (nullptr); t.dwFlags = TDF_USE_COMMAND_LINKS | TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION; t.pszWindowTitle = L"Nabbed"; t.pszMainIcon = MAKEINTRESOURCEW (1); t.pszMainInstruction = L"Hold on to the last 30 seconds while you play?"; t.pszContent = L"Nabbed sits by the clock. When something good happens, press Alt + F10 and it's saved. Your microphone is part of it: mute it in the window if you'd rather it wasn't. Everything stays on this computer.";
+		TASKDIALOGCONFIG t {}; t.cbSize = sizeof t; t.hInstance = GetModuleHandleW (nullptr); t.dwFlags = TDF_USE_COMMAND_LINKS | TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION; t.pszWindowTitle = L"Nabbed"; t.pszMainIcon = MAKEINTRESOURCEW (1); t.pszMainInstruction = L"Hold on to the last 30 seconds while you play?"; t.pszContent = L"Nabbed sits by the clock. When something good happens, press Alt + F9 and it's saved. Press it twice for the last 2 minutes. Your microphone is part of it: mute it in the window if you'd rather it wasn't. Everything stays on this computer.";
 		const TASKDIALOG_BUTTON b[] = {{101, L"Yes, while a game is open\nNothing's written to the disk until you save."}, {102, L"No, I'll press record myself\nYou can switch it on later."}}; t.pButtons = b; t.cButtons = 2; t.pszVerificationText = L"Start Nabbed with Windows"; int got = 0; BOOL ticked = TRUE; if (testing || FAILED (TaskDialogIndirect (&t, &got, nullptr, &ticked)) || (got != 101 && got != 102)) got = 0;
 		store.set.hold = got == 101; if (got) { store.set.startup = ticked != FALSE; store.set.welcomed = true; store.keep (); } else store.set.startup = false; apply (); // (closed without answering: asked again next time, and nothing's held until then)
 	}
@@ -75,17 +75,24 @@ private:
 	void note (const std::wstring& h, const std::wstring& t, Image i = {}) { if (!store.set.tell) return; if (told && told->hwnd) told->close (); told = own (std::make_unique<Note> (h, t, std::move (i))); if (!told->show (spotFor (engine->game ().h))) told = nullptr; PostMessageW (hwnd, REAP, 0, 0); }
 	void showMenu (bool byClock)
 	{
-		if (menu) { menu->close (); return; } const auto k = [this] (int i) { return store.set.keys[i].vk ? keysName (store.set.keys[i]) : std::wstring (); }; std::vector<Menu::Row> r {{L"Save the last " + lengthOf (store.set.seconds), k (SAVE), [this] { act (SAVE); }}, {L"Save the last 2 minutes", k (SAVE2), [this] { act (SAVE2); }}, {engine->recording () ? L"Stop recording" : L"Record everything", k (RECORD), [this] { act (RECORD); }}, {L"Mark this moment", k (MARK), [this] { act (MARK); }}};
+		if (menu) { menu->close (); return; } const auto k = [this] (int i) { return store.set.keys[i].vk ? keysName (store.set.keys[i]) : std::wstring (); }; std::vector<Menu::Row> r {{L"Save the last " + lengthOf (store.set.seconds), k (SAVE), [this] { act (SAVE); }}, {L"Save the last 2 minutes", store.set.keys[SAVE2].vk ? k (SAVE2) : store.set.twice && store.set.seconds < 120 && store.set.keys[SAVE].vk ? k (SAVE) + L", twice" : L"", [this] { act (SAVE2); }}, {engine->recording () ? L"Stop recording" : L"Record everything", k (RECORD), [this] { act (RECORD); }}, {L"Mark this moment", k (MARK), [this] { act (MARK); }}};
 		if (byClock) { r.push_back ({L"Open Nabbed", L"", [this] { pages (L"main"); }}); r.push_back ({L"Your clips", L"", [this] { pages (L"clips"); }}); r.push_back ({L"Quit", L"", [this] { DestroyWindow (hwnd); }}); } else r.push_back ({L"Close", k (MENU), [] {}});
 		auto m = std::make_unique<Menu> (r, byClock ? L"" : store.set.keys[MENU].vk ? k (MENU) + L" closes this" : L"Esc closes this", [this] { menu = nullptr; for (int i = 0; i < 4; i++) UnregisterHotKey (hwnd, 50 + i); PostMessageW (hwnd, REAP, 0, 0); }); menu = own (std::move (m)); if (!menu->show (spotFor (byClock ? nullptr : engine->game ().h), byClock)) { menu = nullptr; return; }
 		if (!byClock && !testing) for (int i = 0; i < 4; i++) RegisterHotKey (hwnd, 50 + i, 0, (UINT)std::array {VK_UP, VK_DOWN, VK_RETURN, VK_ESCAPE}[(size_t)i]); // (the game keeps the keyboard, so these are borrowed while it's up)
 	}
+	double tapped = 0; // when the shortcut was pressed once, and may be pressed again
+	void save (int n, double when = 0) { auto& s = store.set; if (!s.hold) { note (L"Nothing's held", L"The replay is off. Turn it on in Nabbed."); return; } if (!engine->save (n, store.place (engine->game ().name), when)) note (L"Nothing's held yet", engine->status ().on ? L"Give it a second." : L"It starts when a game does."); }
+	void tap () // once: the last while. Twice: the last 2 minutes
+	{
+		if (!store.set.twice || store.set.seconds >= 120) { save (store.set.seconds); return; } if (tapped > 0) { const double t = tapped; tapped = 0; KillTimer (hwnd, TWICE); save (120, t); } else { tapped = nabbed::now (); SetTimer (hwnd, TWICE, 400, nullptr); }
+	}
+	void log (const std::wstring& t) const // for finding out why something was slow. Only what the computer did, never what was on it
+	{
+		const fs::path f = store.data / L"log.txt"; std::error_code no; if (const auto n = fs::file_size (f, no); !no && n > 200000) { fs::remove (store.data / L"log-before.txt", no); fs::rename (f, store.data / L"log-before.txt", no); } FILE* o = _wfopen (f.c_str (), L"ab"); if (!o) return; SYSTEMTIME n; GetLocalTime (&n); fprintf (o, "%04d-%02d-%02d %02d:%02d:%02d  %s\r\n", n.wYear, n.wMonth, n.wDay, n.wHour, n.wMinute, n.wSecond, utf8 (t).c_str ()); fclose (o);
+	}
 	void act (int what)
 	{
-		auto& s = store.set; if (what == SAVE || what == SAVE2)
-		{
-			const int n = what == SAVE ? s.seconds : 120; if (!s.hold) { note (L"Nothing's held", L"The replay is off. Turn it on in Nabbed."); return; } if (!engine->save (n, store.place (engine->game ().name))) note (L"Nothing's held yet", engine->status ().on ? L"Give it a second." : L"It starts when a game does.");
-		}
+		auto& s = store.set; if (what == SAVE) save (s.seconds); else if (what == SAVE2) save (120);
 		else if (what == RECORD) { if (engine->recording ()) engine->stop (); else if (engine->record (wholePlace (engine->game ().name))) note (L"Recording", s.keys[RECORD].vk ? keysName (s.keys[RECORD]) + L" stops it." : L"Stop it in Nabbed."); state (); }
 		else if (what == MARK) { engine->mark (); note (L"Marked", L"You'll find it on the timeline."); }
 		else if (what == MUTE) { s.mute[MIC] = !s.mute[MIC]; changed (); note (s.mute[MIC] ? L"Mic muted" : L"Mic on", s.mute[MIC] ? L"Clips won't have you in them." : L"Clips have you in them again."); }
@@ -176,12 +183,12 @@ private:
 		for (const auto& c : store.all ()) if (std::find (bin.begin (), bin.end (), c.id) == bin.end ()) l.push_back ({{"id", c.id}, {"name", c.name}, {"game", c.game}, {"at", c.at}, {"length", c.length}, {"w", c.w}, {"h", c.h}, {"size", c.size}, {"star", c.star}, {"whole", c.whole}, {"until", c.until}, {"marks", c.marks.size ()}, {"sounds", c.sounds}, {"file", utf8 (fs::path (c.file).filename ().wstring ())}}); if (GetTickCount () - nabbitAt > 5000 || !nabbitAt) { nabbit = Nabbit::find (); nabbitAt = std::max (1ul, GetTickCount ()); }
 		json mics = json::array ({{{"id", ""}, {"name", "The one Windows uses"}}}); if (!testing) for (const auto& x : Listener::mics ()) mics.push_back ({{"id", utf8 (x.id)}, {"name", utf8 (x.name)}}); const auto over = store.over (); int64_t much = 0; for (const auto& id : over) much += store.find (id)->size; const auto st = engine->status ();
 		web::send ({{"t", "state"}, {"version", NABBED_VERSION}, {"keys", k}, {"clips", l}, {"bin", bin.size ()}, {"scenes", sc}, {"scene", s.scene}, {"chosen", chosen}, {"sounds", m}, {"mics", mics}, {"apart", engine->sound ().apart ()}, {"folder", utf8 (shortPath (store.folder ()))}, {"over", {{"n", over.size ()}, {"size", much}}}, {"used", store.used ()}, {"bits", bitsFor (std::max (1, st.w), std::max (1, st.h), s.fps, s.config ().quality)}, {"nabbit", {{"here", (bool)nabbit}, {"friend", nabbit.does ("friend")}}},
-			{"set", {{"seconds", s.seconds}, {"height", s.height}, {"fps", s.fps}, {"quality", s.quality}, {"room", s.room}, {"hold", s.hold}, {"onlyGames", s.onlyGames}, {"whole", s.whole}, {"startup", s.startup}, {"pointer", s.pointer}, {"leaveMusic", s.leaveMusic}, {"tell", s.tell}, {"sound", s.sound}, {"mic", utf8 (s.mic)}}}});
+			{"longer", s.longer ()}, {"set", {{"seconds", s.seconds}, {"twice", s.twice}, {"height", s.height}, {"fps", s.fps}, {"quality", s.quality}, {"room", s.room}, {"hold", s.hold}, {"onlyGames", s.onlyGames}, {"whole", s.whole}, {"startup", s.startup}, {"pointer", s.pointer}, {"leaveMusic", s.leaveMusic}, {"tell", s.tell}, {"sound", s.sound}, {"mic", utf8 (s.mic)}}}});
 	}
 	void beat ()
 	{
 		const auto s = engine->status (); if (s.recording != (dot != nullptr)) { if (dot) { dot->close (); dot = nullptr; PostMessageW (hwnd, REAP, 0, 0); } else if (store.set.tell && !testing) { dot = own (std::make_unique<Dot> ()); if (!dot->show (spotFor (engine->game ().h))) dot = nullptr; } } if (dot) dot->say (clockOf (s.recorded));
-		if (!web::isOpen ()) return; json l = json::array (); for (int i = 0; i < CHANNELS; i++) l.push_back (std::round (engine->sound ().level (i) * 1000) / 1000);
+		if (!web::isOpen () || IsIconic (web::window ())) return; json l = json::array (); for (int i = 0; i < CHANNELS; i++) l.push_back (std::round (engine->sound ().level (i) * 1000) / 1000);
 		web::send ({{"t", "beat"}, {"levels", l}, {"on", s.on}, {"card", s.card}, {"recording", s.recording}, {"recorded", s.recorded}, {"held", s.held}, {"fps", s.fps}, {"missed", s.missed}, {"memory", s.memory}, {"game", utf8 (s.game)}, {"empty", s.empty}, {"problem", utf8 (s.problem)}, {"w", s.w}, {"h", s.h}});
 	}
 	void lists () const // what a source could be
@@ -217,7 +224,7 @@ private:
 		else if (t == "loud") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.loud[c] = (float)std::clamp (num ("to", 1), 0.0, 2.0); engine->sound ().loud[c] = s.loud[c]; if (yes ("done")) store.keep (); } } else if (t == "mute") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.mute[c] = !s.mute[c]; changed (); } } else if (t == "track") { const int c = (int)num ("c", -1); if (c >= 0 && c < CHANNELS) { s.track[c] = yes ("on"); changed (); } }
 		else if (t == "set")
 		{
-			const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"onlyGames", &s.onlyGames}, {"whole", &s.whole}, {"startup", &s.startup}, {"pointer", &s.pointer}, {"leaveMusic", &s.leaveMusic}, {"tell", &s.tell}, {"sound", &s.sound}}; for (const auto& [name, f] : flags) if (k == name) *f = yes ("on"); const std::pair<const char*, int*> nums[] = {{"seconds", &s.seconds}, {"height", &s.height}, {"fps", &s.fps}, {"quality", &s.quality}, {"room", &s.room}}; for (const auto& [name, v] : nums) if (k == name) { Settings q = s; q.fromJson ({{name, (int)num ("to", -1)}, {"scenes", s.toJson ()["scenes"]}}); *v = k == "seconds" ? q.seconds : k == "height" ? q.height : k == "fps" ? q.fps : k == "quality" ? q.quality : q.room; } if (k == "mic") s.mic = wide (word ("to")); if (k == "startup") startWithWindows (); changed ();
+			const std::string k = word ("key"); const std::pair<const char*, bool*> flags[] = {{"twice", &s.twice}, {"onlyGames", &s.onlyGames}, {"whole", &s.whole}, {"startup", &s.startup}, {"pointer", &s.pointer}, {"leaveMusic", &s.leaveMusic}, {"tell", &s.tell}, {"sound", &s.sound}}; for (const auto& [name, f] : flags) if (k == name) *f = yes ("on"); const std::pair<const char*, int*> nums[] = {{"seconds", &s.seconds}, {"height", &s.height}, {"fps", &s.fps}, {"quality", &s.quality}, {"room", &s.room}}; for (const auto& [name, v] : nums) if (k == name) { Settings q = s; q.fromJson ({{name, (int)num ("to", -1)}, {"scenes", s.toJson ()["scenes"]}}); *v = k == "seconds" ? q.seconds : k == "height" ? q.height : k == "fps" ? q.fps : k == "quality" ? q.quality : q.room; } if (k == "mic") s.mic = wide (word ("to")); if (k == "startup") startWithWindows (); changed ();
 		}
 		else if (t == "hear") { hearing = yes ("on"); listen (!hearing); } // (so the keys can be typed)
 		else if (t == "keys") { const auto v = (int)num ("vk", -1), m = (int)num ("mod", -1); if (n >= 0 && n < ACTIONS && v >= 0 && v < 256 && m >= 0 && m < 16) { const Keys k {(UINT)v, (UINT)m}; for (auto& o : s.keys) if (v && o == k) o = {}; s.keys[n] = k; } hearing = false; listen (true); changed (); }
@@ -237,12 +244,12 @@ private:
 		if (m == taskbar) { tray (NIM_ADD); return 0; }
 		switch (m)
 		{
-			case WM_HOTKEY: if (w >= 1 && w <= ACTIONS) act ((int)w - 1); else if (menu && w >= 50 && w < 54) { if (w == 50) menu->step (-1); else if (w == 51) menu->step (1); else if (w == 52) menu->enter (); else menu->close (); } return 0;
+			case WM_HOTKEY: if (w == SAVE + 1) tap (); else if (w >= 1 && w <= ACTIONS) act ((int)w - 1); else if (menu && w >= 50 && w < 54) { if (w == 50) menu->step (-1); else if (w == 51) menu->step (1); else if (w == 52) menu->enter (); else menu->close (); } return 0;
 			case KEPT: { const std::unique_ptr<Kept> k ((Kept*)l); kept (*k); return 0; } case MADE: made (); return 0; case GAMED: state (); return 0;
 			case SPLIT: if (split) { if (split->thread.joinable ()) split->thread.join (); if (split->ok && split->id == opened) { json u = json::array (); if (const Clip* c = store.find (opened)) for (size_t i = 1; i < c->sounds.size (); i++) u.push_back ("https://sounds.nabbit/" + escaped (opened) + "/" + std::to_string (i) + ".wav"); web::send ({{"t", "wavs"}, {"id", opened}, {"urls", u}}); } split.reset (); } return 0;
 			case TRAY: if (l == WM_LBUTTONUP) pages (L"main"); else if (l == WM_RBUTTONUP) showMenu (true); return 0; case OPEN: pages (L"main"); return 0;
 			case REAP: std::erase_if (windows_, [this] (const auto& x) { return !x->hwnd && x.get () != menu && x.get () != dot; }); if (told && std::none_of (windows_.begin (), windows_.end (), [this] (const auto& x) { return x.get () == told; })) told = nullptr; return 0;
-			case WM_TIMER: if (w == BIN) { empty (); state (); } else if (w == BEAT) beat (); else if (w == PART) { if (job) web::send ({{"t", "making"}, {"part", job->part.load ()}}); } else if (w == TEMP) { if (store.expire (Store::clock ())) state (); if (++ticks_ % 90 == 0) { const HANDLE h = GetCurrentProcess (); SetProcessWorkingSetSize (h, (SIZE_T)-1, (SIZE_T)-1); } } return 0;
+			case WM_TIMER: if (w == TWICE) { KillTimer (hwnd, TWICE); if (tapped > 0) { const double t = tapped; tapped = 0; save (store.set.seconds, t); } } else if (w == BIN) { empty (); state (); } else if (w == BEAT) beat (); else if (w == PART) { if (job) web::send ({{"t", "making"}, {"part", job->part.load ()}}); } else if (w == TEMP) { if (store.expire (Store::clock ())) state (); if (++ticks_ % 90 == 0) { const HANDLE h = GetCurrentProcess (); SetProcessWorkingSetSize (h, (SIZE_T)-1, (SIZE_T)-1); } } return 0;
 			case WM_QUERYENDSESSION: return TRUE; case WM_ENDSESSION: if (w) { engine->stop (); Sleep (700); empty (); store.keep (); engine.reset (); } return 0;
 			case WM_DESTROY: listen (false); if (icon.hWnd) Shell_NotifyIconW (NIM_DELETE, &icon); web::close (); store.keep (); PostQuitMessage (0); return 0;
 			default: return DefWindowProcW (hwnd, m, w, l);

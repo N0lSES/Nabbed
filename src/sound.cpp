@@ -105,7 +105,7 @@ Listener::Listener (std::function<double ()> c, Out o) : clock (std::move (c)), 
 Listener::~Listener () { quit = true; thread.join (); }
 void Listener::run ()
 {
-	CoInitializeEx (nullptr, COINIT_MULTITHREADED); SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_HIGHEST); double lookAt = 0; int64_t at = -1; std::vector<float> each_[CHANNELS], mix (BLOCK * 2); for (auto& e : each_) e.resize (BLOCK * 2);
+	CoInitializeEx (nullptr, COINIT_MULTITHREADED); SetThreadPriority (GetCurrentThread (), THREAD_PRIORITY_HIGHEST); hurry (L"Audio"); double lookAt = 0; int64_t at = -1; std::vector<float> each_[CHANNELS], mix (BLOCK * 2); for (auto& e : each_) e.resize (BLOCK * 2);
 	while (!quit)
 	{
 		Sleep (10); if (!listening) { ears.clear (); at = -1; lookAt = 0; continue; } const double now = clock (); if (now >= lookAt) { look (); lookAt = clock () + 1; }

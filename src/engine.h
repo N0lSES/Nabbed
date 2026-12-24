@@ -45,10 +45,10 @@ struct Status { bool on = false, card = false, recording = false, empty = true; 
 class Engine
 {
 public:
-	struct Out { std::function<void (Kept)> kept; std::function<fs::path (const std::wstring& game)> place; std::function<void (std::wstring)> trouble; std::function<void ()> game; }; // called from other threads. place: where a recording that starts by itself goes
+	struct Out { std::function<void (Kept)> kept; std::function<fs::path (const std::wstring& game)> place; std::function<void (std::wstring)> trouble; std::function<void ()> game; std::function<void (const std::wstring&)> log; }; // called from other threads. place: where a recording that starts by itself goes
 	explicit Engine (Out); ~Engine ();
 	void set (const Config&); void scene (const Scene&); void view (HWND); void select (std::string id); // view: where to show it, or nowhere
-	bool save (double seconds, const fs::path&); // false: nothing's held
+	bool save (double seconds, const fs::path&, double when = 0); // when: up to then, by now (). 0 for this moment. False: nothing's held
 	bool record (const fs::path&); void stop (); bool recording () const { return rolling; }
 	void mark (); Image shot (int w = 0); Status status (); Game game (); std::map<std::string, Area> places ();
 	Listener& sound () { return *ears; }
@@ -58,6 +58,6 @@ private:
 	Out out; std::mutex lock; std::thread thread; std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false; HWND at = nullptr, shownAt = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
 	Stage stage; std::unique_ptr<Pack> pack; int skip = 0; Held held; std::vector<Ask> asks; std::unique_ptr<Roll> roll; std::vector<std::unique_ptr<Writer>> writing;
 	std::vector<std::unique_ptr<Voice>> voices; std::vector<int> from; std::vector<int64_t> said; std::vector<std::string> names; bool speak = false; int64_t block = -1; // from: which channel each track is, -1 for everything
-	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; std::vector<Screen> mons; double startedAt = 0, gameAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
+	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, gameAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
 };
 } // namespace nabbed
