@@ -67,6 +67,7 @@ static bool packing ()
 }
 static void engine ()
 {
+	{ Stage s; IS (s.start (640, 360)); const auto all = screens (); IS (!all.empty ()); if (!all.empty ()) { const auto g = winGrab (s.dev.p, nullptr, all[0].h, true); printf ("Windows' own way of seeing a screen: %s\n", g ? "yes" : "no"); if (g) { bool saw = false; for (int i = 0; i < 100 && !saw; i++) { saw = g->look (); Sleep (10); } IS (saw && g->w == all[0].box.w && g->h == all[0].box.h); } } }
 	std::mutex lock; std::vector<Kept> got; Engine e ({[&] (Kept k) { std::lock_guard l (lock); got.push_back (std::move (k)); }, nullptr, nullptr, nullptr}); Config c; c.h = 720; c.fps = 30; c.onlyGames = false; c.seconds = 3; e.set (c); e.scene ({"x", {{"a", "words", "HELLO", "", 0.2, 0.3, 0.6, 0.4}, {"b", "screen", "", ""}}}); const auto wait = [&] (size_t n) { for (int i = 0; i < 800; i++) { { std::lock_guard l (lock); if (got.size () >= n) return true; } Sleep (10); } return false; };
 	Sleep (6000); auto s = e.status (); printf ("holding %.1f s, %d fps, %lld missed, %.1f MB, %s, %d x %d\n", s.held, s.fps, (long long)s.missed, s.memory / 1e6, utf8 (s.encoder).c_str (), s.w, s.h); IS (s.on && s.held > 2.5 && s.h == 720); for (int i = 0; i < 4; i++) if (e.sound ().level (i) > 0) printf ("something's heard on %s\n", CHANNEL[i]);
 	const Image i = e.shot (); IS (i.w == s.w && i.h == 720); writeFile (dir / L"shot.png", encode (i, Kind::png)); IS (e.places ().size () == 2); e.mark (); Sleep (300); IS (e.save (2, dir / L"clip.mp4")); IS (wait (1)); if (got.empty ()) return;
