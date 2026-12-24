@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <mfapi.h>
 #include <mferror.h>
+#include <strmif.h>
 
 using namespace nabbed;
 static int bad = 0, count = 0;
@@ -58,7 +59,7 @@ struct Cardlike final : IMFTransform, IMFMediaEventGenerator
 	std::atomic<ULONG> refs {1}; Com<IMFTransform> in; Com<IMFMediaEventQueue> q; Com<IMFAttributes> at; int may = 0, has = 0; bool told = false; std::deque<Com<IMFSample>> ready; DWORD size = 0;
 	explicit Cardlike (IMFTransform* t) { t->AddRef (); in.p = t; MFCreateEventQueue (q.put ()); MFCreateAttributes (at.put (), 4); at->SetUINT32 (MF_TRANSFORM_ASYNC, TRUE); } ~Cardlike () { q->Shutdown (); }
 	void say (MediaEventType k) { q->QueueEventParamVar (k, GUID_NULL, S_OK, nullptr); (k == METransformNeedInput ? may : has)++; }
-	HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** o) override { if (id == __uuidof (IUnknown) || id == __uuidof (IMFTransform)) *o = (IMFTransform*)this; else if (id == __uuidof (IMFMediaEventGenerator)) *o = (IMFMediaEventGenerator*)this; else { *o = nullptr; return E_NOINTERFACE; } AddRef (); return S_OK; }
+	HRESULT STDMETHODCALLTYPE QueryInterface (REFIID id, void** o) override { if (id == __uuidof (IUnknown) || id == __uuidof (IMFTransform)) *o = (IMFTransform*)this; else if (id == __uuidof (IMFMediaEventGenerator)) *o = (IMFMediaEventGenerator*)this; else if (id == __uuidof (ICodecAPI)) return in->QueryInterface (id, o); else { *o = nullptr; return E_NOINTERFACE; } AddRef (); return S_OK; }
 	ULONG STDMETHODCALLTYPE AddRef () override { return ++refs; } ULONG STDMETHODCALLTYPE Release () override { const ULONG n = --refs; if (!n) delete this; return n; }
 	HRESULT STDMETHODCALLTYPE GetEvent (DWORD f, IMFMediaEvent** e) override { return q->GetEvent (f, e); } HRESULT STDMETHODCALLTYPE BeginGetEvent (IMFAsyncCallback* c, IUnknown* s) override { return q->BeginGetEvent (c, s); } HRESULT STDMETHODCALLTYPE EndGetEvent (IMFAsyncResult* r, IMFMediaEvent** e) override { return q->EndGetEvent (r, e); } HRESULT STDMETHODCALLTYPE QueueEvent (MediaEventType t, REFGUID g, HRESULT h, const PROPVARIANT* v) override { return q->QueueEventParamVar (t, g, h, v); }
 	HRESULT STDMETHODCALLTYPE GetStreamLimits (DWORD* a, DWORD* b, DWORD* c, DWORD* d) override { return in->GetStreamLimits (a, b, c, d); } HRESULT STDMETHODCALLTYPE GetStreamCount (DWORD* a, DWORD* b) override { return in->GetStreamCount (a, b); } HRESULT STDMETHODCALLTYPE GetStreamIDs (DWORD a, DWORD* b, DWORD c, DWORD* d) override { return in->GetStreamIDs (a, b, c, d); } HRESULT STDMETHODCALLTYPE GetInputStreamInfo (DWORD a, MFT_INPUT_STREAM_INFO* b) override { return in->GetInputStreamInfo (a, b); }
@@ -77,7 +78,7 @@ struct Cardlike final : IMFTransform, IMFMediaEventGenerator
 static void cardlike ()
 {
 	Stage s; if (!s.start (640, 360)) return; IMFActivate** a = nullptr; UINT32 n = 0; const MFT_REGISTER_TYPE_INFO o {MFMediaType_Video, MFVideoFormat_H264}; if (FAILED (MFTEnumEx (MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_SYNCMFT, nullptr, &o, &a, &n)) || !n) return; Com<IMFTransform> t; a[0]->ActivateObject (__uuidof (IMFTransform), t.out ()); if (!t) return; Com<IMFTransform> c; c.p = new Cardlike (t.p); auto e = Pack::with (s.dev.p, {640, 360, 30, 4000000}, c.p); IS (e != nullptr); if (!e) return; std::vector<Packet> v;
-	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); IS (e->give (p.p, i)); for (auto& x : e->take ()) v.push_back (x); } for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out. %s\n", v.size (), utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
+	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); IS (e->give (p.p, i)); for (auto& x : e->take ()) v.push_back (x); } for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out, the first at %lld%s. %s\n", v.size (), v.empty () ? -1LL : (long long)v[0].at, !v.empty () && v[0].key ? ", complete" : "", utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
 }
 static bool packing ()
 {

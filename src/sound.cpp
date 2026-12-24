@@ -93,8 +93,8 @@ void Listener::look () // who there is to listen to now
 		const auto all = programs (); const auto who = sounding (); const DWORD me = GetCurrentProcessId (), game = gamePid; const auto under = [&] (DWORD p, auto is) { for (int i = 0; i < 32 && p; i++) { if (is (p)) return true; const auto a = all.find (p); if (a == all.end () || a->second.first == p) break; p = a->second.first; } return false; };
 		for (const DWORD p : who)
 		{
-			const auto a = all.find (p); if (a == all.end () || under (p, [&] (DWORD q) { return q == me; }) || under (a->second.first, [&] (DWORD q) { return who.count (q) != 0; })) continue; // (one that's already heard through what started it)
-			Channel c = channelOf (a->second.second); if (game) { if (under (p, [&] (DWORD q) { return q == game; })) c = GAME; else if (c == GAME) continue; }
+			const auto a = all.find (p); if (a == all.end () || under (p, [&] (DWORD q) { return q == me; }) ) continue; const bool its = game && under (p, [&] (DWORD q) { return q == game; }); if (under (a->second.first, [&] (DWORD q) { return who.count (q) != 0 && (!its || under (q, [&] (DWORD z) { return z == game; })); })) continue; // (one that's already heard through what started it. The shop a game was started from doesn't count: it isn't listened to)
+			Channel c = channelOf (a->second.second); if (game) { if (its) c = GAME; else if (c == GAME) continue; }
 			have ([&] (Ear& e) { return e.pid == p && e.to == c; }, [&] { auto e = std::make_unique<Ear> (); e->pid = p; e->to = c; return e; });
 		}
 	}
