@@ -95,12 +95,12 @@ static void cardlike (bool uneven)
 namespace nvlike
 {
 	struct Bits { bool busy = false, done = false; std::vector<uint8_t> d; uint64_t at = 0; }; struct Pic { bool in = false; };
-	static std::mutex m; static std::condition_variable cv; static std::deque<Bits*> todo; static std::thread worker; static bool quit; static int open = 0, pics = 0, bitses = 0, held = 0, rude = 0, most = 0, failAt = -1, given = 0, refuse = 0; static double slow = 1; static bool onlyWorked = false; /* quick with pictures that were worked out, and slow with drawn ones */ static NV_ENC_CONFIG got; static NV_ENC_INITIALIZE_PARAMS gotInit;
+	static std::mutex m; static std::condition_variable cv; static std::deque<Bits*> todo; static std::thread worker; static bool quit; static int open = 0, pics = 0, bitses = 0, held = 0, rude = 0, most = 0, failAt = -1, given = 0, refuse = 0; static double slow = 1; static NV_ENC_CONFIG got; static NV_ENC_INITIALIZE_PARAMS gotInit;
 	static void work () { for (int i = 0;; i++) { Bits* b; { std::unique_lock l (m); cv.wait (l, [] { return quit || !todo.empty (); }); if (todo.empty ()) return; b = todo.front (); } const double end = now () + (i % 20 == 7 ? 0.09 : 0.009) * slow; while (now () < end) Sleep (0); { std::lock_guard l (m); todo.pop_front (); b->done = true; } cv.notify_all (); } }
 	static NVENCSTATUS NVENCAPI openIt (NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS* p, void** o) { if (refuse == 1) return NV_ENC_ERR_OUT_OF_MEMORY; if (!p->device || p->deviceType != NV_ENC_DEVICE_TYPE_DIRECTX || p->version != NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER) rude++; open++; quit = false; given = 0; *o = &open; worker = std::thread (work); return NV_ENC_SUCCESS; }
 	static NVENCSTATUS NVENCAPI preset (void*, GUID, GUID, NV_ENC_TUNING_INFO, NV_ENC_PRESET_CONFIG* c) { if (c->version != NV_ENC_PRESET_CONFIG_VER || c->presetCfg.version != NV_ENC_CONFIG_VER) rude++; c->presetCfg.frameIntervalP = 3; c->presetCfg.rcParams.enableAQ = 1; return NV_ENC_SUCCESS; }
 	static NVENCSTATUS NVENCAPI init (void*, NV_ENC_INITIALIZE_PARAMS* p) { if (refuse == 2) return NV_ENC_ERR_INVALID_PARAM; gotInit = *p; got = *p->encodeConfig; return NV_ENC_SUCCESS; }
-	static NVENCSTATUS NVENCAPI reg (void*, NV_ENC_REGISTER_RESOURCE* r) { if (!r->resourceToRegister || (r->bufferFormat != NV_ENC_BUFFER_FORMAT_NV12 && r->bufferFormat != NV_ENC_BUFFER_FORMAT_ARGB)) rude++; if (onlyWorked) { D3D11_TEXTURE2D_DESC q; ((ID3D11Texture2D*)r->resourceToRegister)->GetDesc (&q); slow = q.BindFlags & D3D11_BIND_UNORDERED_ACCESS ? 0.5 : 8; } pics++; r->registeredResource = new Pic; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI reg (void*, NV_ENC_REGISTER_RESOURCE* r) { if (!r->resourceToRegister || r->bufferFormat != NV_ENC_BUFFER_FORMAT_NV12) rude++; pics++; r->registeredResource = new Pic; return NV_ENC_SUCCESS; }
 	static NVENCSTATUS NVENCAPI unreg (void*, void* r) { if (((Pic*)r)->in) rude++; delete (Pic*)r; pics--; return NV_ENC_SUCCESS; }
 	static NVENCSTATUS NVENCAPI map (void*, NV_ENC_MAP_INPUT_RESOURCE* p) { std::lock_guard l (m); auto* q = (Pic*)p->registeredResource; if (q->in) rude++; q->in = true; held++; p->mappedResource = q; p->mappedBufferFmt = NV_ENC_BUFFER_FORMAT_NV12; return NV_ENC_SUCCESS; }
 	static NVENCSTATUS NVENCAPI unmap (void*, void* p) { std::lock_guard l (m); if (!((Pic*)p)->in) rude++; ((Pic*)p)->in = false; held--; return NV_ENC_SUCCESS; }
@@ -125,10 +125,10 @@ static void ways () // each way through the card: are the colours right, and doe
 	{
 		std::wstring why; const auto c = Change::make (way, s.dev.p, 640, 360, 4, why); if (!c) { printf ("by %s: not here (%s)\n", way, utf8 (why).c_str ()); continue; } bool ok = true; for (int round = 0; round < 3; round++) for (int k = 0; k < 4; k++) ok = c->go (p.p, k) && c->wait (k) && ok; Com<ID3D11DeviceContext> x; c->dev->GetImmediateContext (x.put ()); D3D11_TEXTURE2D_DESC d; c->to[2]->GetDesc (&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; Com<ID3D11Texture2D> r; D3D11_MAPPED_SUBRESOURCE m {}; int worst = 0; int64_t off = 0;
 		if (FAILED (c->dev->CreateTexture2D (&d, nullptr, r.put ()))) { printf ("by %s: it can't be read back\n", way); continue; } x->CopyResource (r.p, c->to[2].p); if (FAILED (x->Map (r.p, 0, D3D11_MAP_READ, 0, &m))) { printf ("by %s: it can't be read back\n", way); continue; }
-		if (c->rgb) { for (int y = 0; y < 360; y++) ok = ok && !memcmp (&want.px[(size_t)y * 640], (const char*)m.pData + (size_t)y * m.RowPitch, 2560); } else for (int y = 0; y < 540; y++) for (int q = 0; q < 640; q++) { const int a = std::abs ((int)((const uint8_t*)m.pData)[(size_t)y * m.RowPitch + (size_t)q] - right[(size_t)y * 640 + (size_t)q]); worst = std::max (worst, a); off += a > 3; }
+		for (int y = 0; y < 540; y++) for (int q = 0; q < 640; q++) { const int a = std::abs ((int)((const uint8_t*)m.pData)[(size_t)y * m.RowPitch + (size_t)q] - right[(size_t)y * 640 + (size_t)q]); worst = std::max (worst, a); off += a > 3; }
 		x->Unmap (r.p, 0); printf ("by %s: worst %d, %lld points of 345600 off\n", way, worst, (long long)off); IS (ok && off < 2500); could++;
 	}
-	IS (could >= 2);
+	IS (could >= 1);
 }
 static void direct ()
 {
@@ -173,16 +173,6 @@ static bool packing ()
 	  Make same; same.parts = {{f}}; same.to = dir / L"same.mp4"; IS (make (same, part, stop, why)); IS (readFile (same.to) == readFile (f)); IS (splitSound (f, dir / L"split", stop)); IS (fs::file_size (dir / L"split" / L"2.wav", no) > 500000 && !fs::exists (dir / L"split" / L"0.wav", no)); }
 	return true;
 }
-static void learning () // a busy game, and an encoder that only keeps up one way: does it find out which?
-{
-	using namespace nvlike; Nv::start = (void*)&nvlike::make; onlyWorked = true; Engine::pretend = true; Engine::pace = 0.4; std::mutex m; std::vector<std::string> got; std::vector<std::wstring> said;
-	{
-		Engine::Out o; o.kept = [] (Kept) {}; o.log = [&] (const std::wstring& t) { std::lock_guard l (m); said.push_back (t); }; o.learned = [&] (std::string w) { std::lock_guard l (m); got.push_back (w); }; Engine e (std::move (o)); Config c; c.h = 360; c.fps = 60; c.onlyGames = false; c.hold = false; e.set (c); e.scene ({"x", {{"a", "words", "HELLO", "", 0.2, 0.3, 0.6, 0.4}}});
-		Sleep (500); IS (e.record (dir / L"busy.mp4")); Sleep (3500); { std::lock_guard l (m); IS (got.empty ()); } e.stop (); // (it doesn't start while something's being recorded)
-		for (int i = 0; i < 600; i++) { Sleep (100); std::lock_guard l (m); if (got.size () > 1) break; } Sleep (500); IS (!e.status ().on); // (and rests again after)
-	}
-	for (const auto& t : said) printf ("  %s\n", utf8 (t).c_str ()); IS (got.size () == 2 && got[0].empty () && got[1] == "compute"); IS (tidy ()); Engine::pretend = false; Engine::pace = 1; onlyWorked = false; slow = 1; Nv::start = nullptr;
-}
 static void engine ()
 {
 	{ Stage s; IS (s.start (640, 360)); const auto all = screens (); IS (!all.empty ()); if (!all.empty ()) { const auto g = winGrab (s.dev.p, nullptr, all[0].h, true); printf ("Windows' own way of seeing a screen: %s\n", g ? "yes" : "no"); if (g) { bool saw = false; for (int i = 0; i < 100 && !saw; i++) { saw = g->look (); Sleep (10); } IS (saw && g->w == all[0].box.w && g->h == all[0].box.h);
@@ -194,6 +184,9 @@ static void engine ()
 	Sleep (6000); auto s = e.status (); printf ("holding %.1f s, %d fps, %lld missed, %.1f MB, %s, %d x %d\n", s.held, s.fps, (long long)s.missed, s.memory / 1e6, utf8 (s.encoder).c_str (), s.w, s.h); IS (s.on && s.held > 2.5 && s.h == 720); for (int i = 0; i < 4; i++) if (e.sound ().level (i) > 0) printf ("something's heard on %s\n", CHANNEL[i]);
 	const Image i = e.shot (); IS (i.w == s.w && i.h == 720); writeFile (dir / L"shot.png", encode (i, Kind::png)); IS (e.places ().size () == 2); e.mark (); Sleep (300); IS (e.save (2, dir / L"clip.mp4")); IS (wait (1)); if (got.empty ()) return;
 	const auto k = got[0]; const auto q = clipInfo (k.file); printf ("saved %.2f s (%.2f read back), %d sounds, %zu marks. %s\n", k.length, q.length, q.sounds, k.marks.size (), utf8 (k.problem).c_str ()); IS (k.ok && !k.whole && k.length >= 1.9 && k.length < 3.4 && std::abs (q.length - k.length) < 0.2 && q.sounds == 5 && k.marks.size () == 1 && k.look.w == 640); IS (frameAt (k.file, 0.5).h == 720);
+	{ // the encoder stops and another takes over: what was held is still there, and a clip across it is whole
+		Engine::again = true; Sleep (1200); const double h = e.status ().held; const size_t had = got.size (); IS (h > 2.5); IS (e.save (3, dir / L"across.mp4")); IS (wait (had + 1)); { std::lock_guard l (lock); const Kept k = got.back (); const auto q = clipInfo (k.file); const Image a = frameAt (k.file, 0.4), z = frameAt (k.file, q.length - 0.2); printf ("across another encoder: %.1f s held, %.2f s saved, %d sounds. %s\n", h, q.length, q.sounds, utf8 (k.problem).c_str ()); IS (k.ok && q.length > 2.8 && q.length < 4.4 && q.sounds == 5 && a.h == 720 && z.h == 720); got.pop_back (); }
+	}
 	IS (e.record (dir / L"roll.mp4")); Sleep (1500); e.mark (); IS (e.recording () && e.status ().recorded > 0.5); c.fps = 60; e.set (c); Sleep (1500); e.stop (); IS (wait (2)); if (got.size () < 2) return; const auto r = got[1]; printf ("recorded %.2f s, %zu marks, look %d. %s\n", r.length, r.marks.size (), r.look.w, utf8 (r.problem).c_str ()); IS (r.ok && r.whole && r.length > 2.2 && r.length < 3.6 && r.marks.size () == 1 && r.marks[0] > 0.8 && r.marks[0] < 2 && r.look.w == 640); IS (clipInfo (r.file).fps <= 30);
 	{ // a pause: a red scene, a pause with another behind it, and a blue one after
 		const auto flat = [&] (uint32_t c, const wchar_t* n) { writeFile (dir / n, encode (Image (320, 180, c), Kind::png)); return Scene {"p", {{"p" + utf8 (n), "picture", utf8 ((dir / n).wstring ()), ""}}}; }; e.scene (flat (0xFFE02020, L"red.png")); Sleep (800); IS (e.record (dir / L"pause.mp4")); Sleep (1600); e.mark (); e.pause (true); Sleep (150); IS (e.status ().paused); e.scene (flat (0xFF20C020, L"green.png")); Sleep (1500); e.scene (flat (0xFF2040E0, L"blue.png")); Sleep (500); e.pause (false); Sleep (1800); e.mark (); IS (!e.status ().paused); e.stop (); IS (wait (3)); if (got.size () < 3) return; const auto p = got[2]; bool green = false; for (double t = 0.1; t < p.length - 0.1; t += 0.25) { const Image i = frameAt (p.file, t); if (i && (i.at (100, 300) >> 8 & 255) > 150) green = true; } const Image a = frameAt (p.file, 0.3), z = frameAt (p.file, p.length - 0.3); printf ("paused: %.2f s, marks at %.2f and %.2f, green %d\n", p.length, p.marks.size () > 0 ? p.marks[0] : -1, p.marks.size () > 1 ? p.marks[1] : -1, green); IS (p.ok && p.length > 2 && p.length < 4.2 && !green); IS (a && z && near_ (a.at (100, 300), 0xE02020, 14) && near_ (z.at (100, 300), 0x2040E0, 14)); IS (p.marks.size () == 2 && p.marks[1] - p.marks[0] < 2.2);
@@ -205,5 +198,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); learning (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

@@ -22,14 +22,14 @@ class Pack // pictures to H.264
 {
 public:
 	struct Want { int w = 1920, h = 1080, fps = 60, bits = 20000000; };
-	static std::unique_ptr<Pack> make (ID3D11Device*, Want, int skip = 0, const std::string& way = "shader"); // skip: how many ways of doing it have already gone wrong. Null when none are left
+	static std::unique_ptr<Pack> make (ID3D11Device*, Want, int skip = 0); // skip: how many ways of doing it have already gone wrong. Null when none are left
 	static std::unique_ptr<Pack> with (ID3D11Device*, Want, IMFTransform*); static std::unique_ptr<Pack> direct (ID3D11Device*, Want, std::wstring& why, const std::string& way = "shader"); // NVIDIA's, without Windows in between (encode_nv.h)
 	static bool careful; // careful: one picture at a time, for a card that mixed them up otherwise
 	~Pack ();
 	std::wstring why; // what went wrong
 	static std::wstring tried; // the ones that wouldn't start
 	bool worked () const { return made > 30; }
-	std::string way; bool nvidia = false; std::wstring times () { return nv ? nv->times () : std::wstring (); } // way: how the pictures get to NVIDIA's encoder (change.h), or windows. nvidia: the card is
+	std::wstring times () { return nv ? nv->times () : std::wstring (); } // for the log
 	bool card = false; std::wstring name; Bytes sps, pps; // sps, pps: known once the first picture is out
 	bool give (ID3D11Texture2D* picture, int64_t n); // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
 	std::vector<Packet> take (); // what's ready

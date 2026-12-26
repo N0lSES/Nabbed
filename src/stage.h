@@ -26,6 +26,7 @@ public:
 	void set (const Scene& s, bool fade); // fade: from what's there now
 	void draw (const Game&, bool pointer); // onto the picture
 	ID3D11Texture2D* picture () const { return plain ? plain.p : tex.p; }
+	bool news () const { return fresh_ || !plain; } // not the same picture as last time
 	void compose (); // whole, if what's in picture was only one thing and wasn't drawn onto it
 	Image copy (int w); // as it is now. w: how wide
 	std::map<std::string, Area> places; // where each one was drawn

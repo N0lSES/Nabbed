@@ -57,16 +57,16 @@ std::wstring Pack::tried;
 std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
 bool Pack::careful = true; // (tried the other way on a real card: with a heavy game beside it, it hardly got anything done)
 void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; bad = true; }
-std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip, const std::string& way)
+std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
-	tried.clear (); if (!startMedia () || !dev) return nullptr; bool nvidia = false;
+	tried.clear (); if (!startMedia () || !dev) return nullptr;
 	if (Com<IDXGIDevice> g; SUCCEEDED (dev->QueryInterface (__uuidof (IDXGIDevice), g.out ()))) // NVIDIA's is asked directly first
 	{
-		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && (d.VendorId == 0x10DE || Nv::start)) { nvidia = true; std::wstring no; if (way != "windows") { if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no, way)) return p; else tried += L"NVIDIA directly, by " + wide (way) + L": " + no + L"; "; } }
+		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && (d.VendorId == 0x10DE || Nv::start)) for (const char* way : Change::WAYS) { std::wstring no; if (skip-- > 0) tried += L"NVIDIA directly, by " + wide (way) + L" left out; "; else if (auto p = direct (dev, w, no, way)) return p; else tried += L"NVIDIA directly, by " + wide (way) + L": " + no + L"; "; }
 	}
 	for (const bool card : {true, false}) for (const auto& a : encoders (dev, card))
 	{
-		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; p->nvidia = nvidia; p->way = "windows"; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
+		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
 		wchar_t c[12]; swprintf (c, 12, L"%08lX", (unsigned long)hr); tried += std::wstring (n) + L" wouldn't start " + (p->why.empty () ? std::wstring (c) : p->why) + L"; ";
 	}
 	return nullptr;
@@ -86,7 +86,7 @@ bool Pack::change (ID3D11Texture2D* p, ID3D11VideoProcessorOutputView* to)
 }
 std::unique_ptr<Pack> Pack::direct (ID3D11Device* d, Want w, std::wstring& no, const std::string& way)
 {
-	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = p->nvidia = true; p->way = way; p->name = L"NVIDIA H.264, directly, by " + wide (way); d->AddRef (); p->dev.p = d; p->nv = Nv::make (way, d, w.w, w.h, w.fps, w.bits, no); return p->nv ? std::move (p) : nullptr;
+	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = true; p->name = L"NVIDIA H.264, directly, by " + wide (way); d->AddRef (); p->dev.p = d; p->nv = Nv::make (way, d, w.w, w.h, w.fps, w.bits, no); return p->nv ? std::move (p) : nullptr;
 }
 bool Pack::start (ID3D11Device* d, IMFTransform* x)
 {
