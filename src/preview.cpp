@@ -8,9 +8,10 @@ struct Preview::Its
 {
 	Com<ID3D11Texture2D> left; Com<IDXGIKeyedMutex> a, b; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1Factory1> d2d; Com<ID2D1DeviceContext> d2; Com<ID2D1Bitmap1> bmp; Com<ID3D11Texture2D> mine; Com<IDXGISwapChain1> chain; HWND at = nullptr; UINT cw = 0, ch = 0;
 };
+Preview::Preview (int a, int b) : w (a), h (b), its (std::make_unique<Its> ()) {}
 std::unique_ptr<Preview> Preview::make (ID3D11Device* d, int w, int h)
 {
-	std::unique_ptr<Preview> p (new Preview (w, h)); p->its = std::make_unique<Its> (); auto& i = *p->its; Com<IDXGIDevice> g, g2; Com<IDXGIAdapter> ad; Com<IDXGIResource> r; HANDLE s = nullptr; Com<ID2D1Device> dd; Com<IDXGISurface> face; Com<ID3D11Texture2D> its;
+	std::unique_ptr<Preview> p (new Preview (w, h)); auto& i = *p->its; Com<IDXGIDevice> g, g2; Com<IDXGIAdapter> ad; Com<IDXGIResource> r; HANDLE s = nullptr; Com<ID2D1Device> dd; Com<IDXGISurface> face; Com<ID3D11Texture2D> its;
 	D3D11_TEXTURE2D_DESC q {}; q.Width = (UINT)w; q.Height = (UINT)h; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_B8G8R8A8_UNORM; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; q.MiscFlags = D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
 	if (FAILED (d->QueryInterface (__uuidof (IDXGIDevice), g.out ())) || FAILED (g->GetAdapter (ad.put ())) || FAILED (d->CreateTexture2D (&q, nullptr, i.left.put ())) || FAILED (i.left.as (i.a)) || FAILED (i.left.as (r)) || FAILED (r->GetSharedHandle (&s))) return nullptr;
 	if (FAILED (D3D11CreateDevice (ad.p, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, i.dev.put (), nullptr, i.ctx.put ())) || FAILED (i.dev.as (g2)) || FAILED (i.dev->OpenSharedResource (s, __uuidof (ID3D11Texture2D), its.out ())) || FAILED (its.as (i.b))) return nullptr;

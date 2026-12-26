@@ -19,7 +19,7 @@ public:
 	bool offer (ID3D11DeviceContext*, ID3D11Texture2D*, HWND, std::optional<Area> chosen); // chosen: gets a frame. False: the last one's still being drawn
 	const int w, h; std::atomic<int> shown {0};
 private:
-	Preview (int a, int b) : w (a), h (b) {} void run (); void draw (HWND, std::optional<Area>); struct Its; std::unique_ptr<Its> its;
+	Preview (int, int); void run (); void draw (HWND, std::optional<Area>); struct Its; std::unique_ptr<Its> its;
 	std::mutex lock; std::condition_variable wake; bool quit = false, ready = false; HWND on = nullptr; std::optional<Area> mark; std::thread thread;
 };
 } // namespace nabbed
