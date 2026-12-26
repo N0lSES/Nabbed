@@ -192,8 +192,8 @@ static std::vector<double> timesIn (const fs::path& p) // when each picture of a
 }
 struct Uneven final : public Grab // a game that shows about 55 pictures a second, never quite in step
 {
-	static inline std::vector<double> shown; static inline std::mutex m; double next = 0; int n = 0; Com<ID3D11DeviceContext> x;
-	bool look () override { const double t = now (); if (!next) next = t; if (t < next) return false; if (!n) { at = next = t; } else at = next; n++; came++; { std::lock_guard l (m); shown.push_back (at); } next += (n % 7 == 3 ? 27 : n % 5 == 1 ? 12 : 18) / 1000.0; const float c[4] {(float)(n % 50) / 50, 0.3f, 0.2f, 1}; Com<ID3D11Device> d; tex->GetDevice (d.put ()); Com<ID3D11RenderTargetView> v; if (SUCCEEDED (d->CreateRenderTargetView (tex.p, nullptr, v.put ()))) x->ClearRenderTargetView (v.p, c); return true; }
+	static inline std::vector<double> shown; static inline std::mutex m; static inline bool fast = false; double next = 0; int n = 0; Com<ID3D11DeviceContext> x;
+	bool look () override { const double t = now (); if (!next) next = t; if (t < next) return false; if (!n) { at = next = t; } else at = next; n++; came++; { std::lock_guard l (m); shown.push_back (at); } next += fast ? 1 / 165.0 : (n % 7 == 3 ? 27 : n % 5 == 1 ? 12 : 18) / 1000.0; const float c[4] {(float)(n % 50) / 50, 0.3f, 0.2f, 1}; Com<ID3D11Device> d; tex->GetDevice (d.put ()); Com<ID3D11RenderTargetView> v; if (SUCCEEDED (d->CreateRenderTargetView (tex.p, nullptr, v.put ()))) x->ClearRenderTargetView (v.p, c); return true; }
 };
 static void following () // what's shown is what's recorded, at the time it was
 {
@@ -205,6 +205,14 @@ static void following () // what's shown is what's recorded, at the time it was
 	Grab::instead = nullptr; IS (got.size () == 1 && got[0].ok); if (got.empty () || !got[0].ok) return;
 	const auto when = timesIn (got[0].file); int right = 0; double worst = 0; std::vector<double> gaps, real; for (size_t i = 1; i < when.size (); i++) gaps.push_back (when[i] - when[i - 1]); for (size_t i = 1; i < Uneven::shown.size (); i++) real.push_back (Uneven::shown[i] - Uneven::shown[i - 1]);
 	size_t best = 0; int most = -1; for (size_t o = 0; o + gaps.size () <= real.size (); o++) { int k = 0; for (size_t i = 0; i < gaps.size (); i++) k += std::abs (gaps[i] - real[o + i]) < 0.0006; if (k > most) { most = k; best = o; } } right = most; (void)worst; (void)best; printf ("%zu pictures in the clip, %d of %zu gaps just as they were shown\n", when.size (), right, gaps.size ()); IS (gaps.size () > 100 && right * 10 > (int)gaps.size () * 8);
+}
+static void faster () // a screen that does 165 a second, recorded at 120
+{
+	Uneven::shown.clear (); Uneven::fast = true; std::vector<Kept> got; std::mutex lock; const HWND w = CreateWindowExW (WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP | WS_VISIBLE, 400, 0, 480, 270, nullptr, nullptr, nullptr, nullptr);
+	Grab::instead = [] (ID3D11Device* on) -> std::unique_ptr<Grab> { auto p = std::make_unique<Uneven> (); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)(p->w = 320); d.Height = (UINT)(p->h = 180); d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (FAILED (on->CreateTexture2D (&d, nullptr, p->tex.put ()))) return nullptr; on->GetImmediateContext (p->x.put ()); return p; };
+	{ Engine::Out o; o.kept = [&] (Kept k) { std::lock_guard l (lock); got.push_back (std::move (k)); }; Engine e (std::move (o)); Config c; c.h = 180; c.fps = 120; c.onlyGames = false; c.hold = true; e.set (c); e.view (w); e.scene ({"x", {{"a", "screen", "", ""}}}); const double end = now () + 6; while (now () < end) { MSG m; while (PeekMessageW (&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW (&m); Sleep (5); } if (const HDC d = GetDC (nullptr)) { const COLORREF p = GetPixel (d, 500, 100); printf ("the preview: %06lX\n", (unsigned long)p); IS (GetGValue (p) > 60 && GetGValue (p) < 95); ReleaseDC (nullptr, d); } IS (e.save (3, dir / L"faster.mp4")); for (int i = 0; i < 80; i++) { Sleep (100); std::lock_guard l (lock); if (!got.empty ()) break; } }
+	Grab::instead = nullptr; Uneven::fast = false; IS (got.size () == 1 && got[0].ok); if (!got.empty () && got[0].ok) { const auto v = timesIn (got[0].file); const double rate = v.size () > 1 ? (double)(v.size () - 1) / (v.back () - v.front ()) : 0; double longest = 0; for (size_t i = 1; i < v.size (); i++) longest = std::max (longest, v[i] - v[i - 1]); printf ("165 a second, recorded at 120: %.1f a second, the longest gap %.1f ms\n", rate, longest * 1000); IS (rate > 114 && rate < 123); }
+	DestroyWindow (w);
 }
 static void offTheScreen () // read off it, with the pointer on top
 {
@@ -238,5 +246,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); following (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); following (); faster (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

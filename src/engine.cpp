@@ -137,7 +137,7 @@ void Engine::run ()
 	while (!quit)
 	{
 		if (stage.start (1280, 720)) { while (!quit && !stage.lost ()) turn (); } else { { std::lock_guard l (lock); st.problem = L"The graphics card couldn't be used."; } Sleep (2000); }
-		end (!quit); chain = {}; shownAt = nullptr; stage = {}; mons.clear (); if (!quit) Sleep (300); // (its driver was updated, or it stopped answering)
+		end (!quit); look.reset (); stage = {}; mons.clear (); if (!quit) Sleep (300); // (its driver was updated, or it stopped answering)
 	}
 	{ std::lock_guard l (lock); for (auto& c : copies) SetEvent (c.done); copies.clear (); } if (timer) CloseHandle (timer); CoUninitialize ();
 }
@@ -152,7 +152,7 @@ void Engine::turn ()
 	if (rec) { c.h = have.h; c.fps = have.fps; c.quality = have.quality; std::copy (have.track, have.track + CHANNELS, c.track); } // (a recording stays as it was started)
 	else if (c.h != have.h || c.fps != have.fps || c.quality != have.quality || !std::equal (c.track, c.track + CHANNELS, have.track)) { end (false); skip = 0; }
 	{ std::lock_guard l (lock); if (!hold) held.clear (); have = c; have.hold = hold; } Grab::every = 5000000 / std::max (1, c.fps); if (!packing && pack) end (false); ears->on (packing || seen); { std::lock_guard l (lock); held.keep = std::max (c.seconds, 5.0); st.on = packing; }
-	if (!packing && !seen && !copying) { stage.rest (); stage.places.clear (); if (chain) { chain = {}; shownAt = nullptr; } Sleep (60); return; }
+	if (!packing && !seen && !copying) { stage.rest (); stage.places.clear (); look.reset (); Sleep (60); return; }
 	int hh = have.h, ww; { const Box b = mons.empty () ? Box {0, 0, 1920, 1080} : mons[0].box; if (!hh || hh > b.h) hh = b.h; ww = (int)std::lround ((double)hh * b.w / b.h); const double k = std::min (1.0, 4096.0 / ww); ww = (int)(ww * k) & ~1; hh = (int)(hh * k) & ~1; } if (!pack && (ww != stage.w || hh != stage.h) && !stage.size (ww, hh)) { Sleep (200); return; }
 	if (packing && !pack && !begin ()) { { std::lock_guard l (lock); if (roll) { Kept k; k.whole = true; k.problem = st.problem; std::thread ([this, k] { out.kept (k); }).detach (); roll.reset (); rolling = false; } } Sleep (1000); return; }
 	const int fps = packing ? have.fps : 30; int64_t due = -1, skipped = 0; const bool following = pack && stage.follows (); // due: when the picture that's to be packed now was shown, 90000 a second. -1: there's none
@@ -163,9 +163,9 @@ void Engine::turn ()
 		// each one is taken when it comes, with the time it was shown, and played back it moves just as it did.
 		startedAt = 0; const double end = nabbed::now () + 0.02; bool got = stage.peek (); while (!got && !quit && nabbed::now () < end) { nap (0.0015); got = stage.peek (); }
 		const double u = nabbed::now (); const int64_t all = stage.shownYet (); if (all < cameAt || u - paceAt > 2) { paceFrom = all; paceAt = u; cameAt = all; } else if (u - paceAt >= 0.25) { pace = (double)(all - paceFrom) / (u - paceAt); paceFrom = all; paceAt = u; }
-		const double gap = got ? stage.shownAt () - (double)sent / 90000 : 0; if (got && (sent <= 0 || gap >= (pace > fps * 1.15 ? 0.75 / fps : 0.002))) // (a screen that's a good deal faster than that: every second or third, evenly)
+		const double gap = got ? stage.shownAt () - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.02 || stage.shownAt () >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for)
 		{
-			due = std::max (sent + 90, (int64_t)std::llround (stage.shownAt () * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
+			nextAt = std::max (nextAt + 1.0 / fps, stage.shownAt () - 1.0 / fps); due = std::max (sent + 90, (int64_t)std::llround (stage.shownAt () * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
 		}
 		else if (u - (double)sent / 90000 > 0.1) due = std::max (sent + 4500, (int64_t)((u - 0.15) * 90000)); // (nothing moves: the same again now and then)
 	}
@@ -193,28 +193,12 @@ void Engine::turn ()
 	{
 		std::vector<Copy> todo; { std::lock_guard l (lock); todo = std::exchange (copies, {}); where = stage.places; st.empty = stage.empty; st.w = stage.w; st.h = stage.h; if (t - fpsAt >= 1) { st.fps = following ? std::max (0, fps - (int)lostNow) : (int)std::lround (frames / (t - fpsAt)); lostNow = 0; frames = 0; fpsAt = t; } if (roll && roll->file && !*roll->look && nabbed::now () - roll->asked > 1.5) *roll->look = stage.copy (640); for (auto& q : todo) { *q.to = stage.copy (q.w ? q.w : stage.w); SetEvent (q.done); } }
 	}
-	if (seen && (!pack || nabbed::now () - shownWhen > (pack->behind () * fps > 2 ? 0.1 : 0.03))) { shownWhen = nabbed::now (); show (); preview = std::max (preview, nabbed::now () - shownWhen); } // (30 a second is plenty for looking, and what's recorded comes first)
+	if (seen && (!pack || nabbed::now () - shownWhen > 0.03)) { shownWhen = nabbed::now (); show (); preview = std::max (preview, nabbed::now () - shownWhen); } // (30 a second is plenty for looking)
 	std::vector<std::unique_ptr<Writer>> gone; { std::lock_guard l (lock); if (writing.size () > 6) { gone.push_back (std::move (writing.front ())); writing.erase (writing.begin ()); } }
 }
-void Engine::show () // the preview
+void Engine::show () // the preview gets a copy, and draws it when it can
 {
-	HWND v; std::string id; { std::lock_guard l (lock); v = at; id = chosen; } if (!v) return; RECT r {}; GetClientRect (v, &r); const UINT a = (UINT)std::max (8L, r.right), b = (UINT)std::max (8L, r.bottom);
-	if (chain && shownAt != v) chain = {};
-	if (!chain)
-	{
-		Com<IDXGIDevice> g; Com<IDXGIAdapter> ad; Com<IDXGIFactory2> f; if (FAILED (stage.dev.as (g)) || FAILED (g->GetAdapter (ad.put ())) || FAILED (ad->GetParent (__uuidof (IDXGIFactory2), f.out ()))) return; DXGI_SWAP_CHAIN_DESC1 d {}; d.Width = a; d.Height = b; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 2; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; d.Scaling = DXGI_SCALING_STRETCH; d.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-		if (FAILED (f->CreateSwapChainForHwnd (stage.dev.p, v, &d, nullptr, nullptr, chain.put ()))) { d.BufferCount = 1; d.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; if (FAILED (f->CreateSwapChainForHwnd (stage.dev.p, v, &d, nullptr, nullptr, chain.put ()))) return; } f->MakeWindowAssociation (v, DXGI_MWA_NO_ALT_ENTER); shownAt = v; chainW = a; chainH = b;
-	}
-	else if (a != chainW || b != chainH) { if (FAILED (chain->ResizeBuffers (0, a, b, DXGI_FORMAT_UNKNOWN, 0))) { chain = {}; return; } chainW = a; chainH = b; }
-	{
-		Com<IDXGISurface> s; Com<ID2D1Bitmap1> k; if (FAILED (chain->GetBuffer (0, __uuidof (IDXGISurface), s.out ()))) return; D2D1_BITMAP_PROPERTIES1 p {}; p.pixelFormat = {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE}; p.dpiX = p.dpiY = 96; p.bitmapOptions = D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW; stage.compose (); auto* d = stage.d2.p; if (FAILED (d->CreateBitmapFromDxgiSurface (s.p, &p, k.put ()))) return;
-		d->SetTarget (k.p); d->BeginDraw (); const D2D1_RECT_F all {0, 0, (float)a, (float)b}; d->DrawBitmap (stage.whole.p, &all, 1, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, nullptr, nullptr);
-		const Canvas c (d); if (const auto i = stage.places.find (id); i != stage.places.end ())
-		{
-			const float z = (float)GetDpiForWindow (v) / 96; const Area& q = i->second; const D2D1_RECT_F e {(float)(q.x * a), (float)(q.y * b), (float)((q.x + q.w) * a), (float)((q.y + q.h) * b)}; c.frame (e, colour::red, std::max (1.f, 2 * z)); const float n = 5 * z; for (const float x : {e.left, e.right}) for (const float y : {e.top, e.bottom}) { const float px = std::clamp (x, n, (float)a - n), py = std::clamp (y, n, (float)b - n); const D2D1_RECT_F f {px - n, py - n, px + n, py + n}; c.fill (f, colour::white); c.frame (f, colour::red, 2 * z); }
-		}
-		d->EndDraw (); d->SetTarget (nullptr);
-	}
-	chain->Present (0, DXGI_PRESENT_DO_NOT_WAIT); // (a busy card would hold up the recording otherwise)
+	HWND v; std::optional<Area> m; { std::lock_guard l (lock); v = at; if (const auto i = stage.places.find (chosen); i != stage.places.end ()) m = i->second; } if (!v) return; if (look && (look->w != stage.w || look->h != stage.h)) look.reset ();
+	if (!look) { if (nabbed::now () < lookAt) return; lookAt = nabbed::now () + 1; look = Preview::make (stage.dev.p, stage.w, stage.h); if (!look) return; } look->offer (stage.ctx.p, stage.picture (), v, m);
 }
 } // namespace nabbed

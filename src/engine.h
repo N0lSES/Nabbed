@@ -5,6 +5,7 @@
 #pragma once
 #include "encode.h"
 #include "sound.h"
+#include "preview.h"
 #include "stage.h"
 #include "strain.h"
 #include <atomic>
@@ -60,9 +61,9 @@ private:
 	void line (bool seen, bool playing); Strain strain; Bytes sps, pps; int64_t cameAt = 0, paceFrom = 0, lostNow = 0; double pace = 0, paceAt = 0, preview = 0; // following what's shown: how much of it has been seen to, and how fast it goes
 	int64_t sent = 0, keyAt = 0, spared = 0; int packs = 0; // sps, pps: what's held was packed with. spared: pictures that were the same as the one before, not sent as the card had enough to do
 	Out out; std::mutex voice, lock; std::thread thread, watching; Game found; std::vector<Screen> foundScreens; bool looked = false; std::atomic<bool> covered {false}; // voice: held while sound's being packed, and always taken before lock
-	 std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr, shownAt = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
+	 std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
 	Stage stage; std::unique_ptr<Pack> pack; int skip = 0; Held held; std::vector<Ask> asks; std::unique_ptr<Roll> roll; std::vector<std::unique_ptr<Writer>> writing;
 	std::vector<std::unique_ptr<Voice>> voices; std::vector<int> from; std::vector<int64_t> said; std::vector<std::string> names; bool speak = false; int64_t block = -1; // from: which channel each track is, -1 for everything
-	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0, lateBefore = 0, late = 0; double seenTo = 0, most = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
+	std::unique_ptr<Preview> look; double lookAt = 0, nextAt = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0, lateBefore = 0, late = 0; double seenTo = 0, most = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
 };
 } // namespace nabbed
