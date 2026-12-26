@@ -15,10 +15,11 @@ public:
 	virtual ~Grab () = default;
 	virtual bool look () = 0; // true: there's a new picture
 	Com<ID3D11Texture2D> tex; int w = 0, h = 0; bool over = false; // over: it's gone
+	std::atomic<int64_t> came {0}; // how many pictures Windows has sent, wanted or not
+	static inline std::atomic<int64_t> every {83333}; // it needn't send them closer together than this, in ten-millionths of a second
 };
-std::unique_ptr<Grab> grabWindow (ID3D11Device*, HWND, bool pointer);
-std::unique_ptr<Grab> grabScreen (ID3D11Device*, HMONITOR, bool pointer);
-// Windows' own way of doing it (capture_win.cpp). Null where it can't
+std::unique_ptr<Grab> copyGrab (ID3D11Device*, HWND, HMONITOR); // the slow way, that always works. To be used where it was made
+// Windows' own way of doing it (capture_win.cpp). Null where it can't. It can take a while, so it's asked for from another thread
 std::unique_ptr<Grab> winGrab (ID3D11Device*, HWND, HMONITOR, bool pointer);
 
 struct Screen { std::wstring device, name; Box box; HMONITOR h = nullptr; bool main = false; };

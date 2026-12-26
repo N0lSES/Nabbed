@@ -51,16 +51,25 @@ void Stage::set (const Scene& s, bool fade)
 	scene = s; if (!fade || !tex) return; if (!beforeTex) { D3D11_TEXTURE2D_DESC d {}; tex->GetDesc (&d); if (FAILED (dev->CreateTexture2D (&d, nullptr, beforeTex.put ()))) return; before = wrap (beforeTex.p); } if (before) { ctx->CopyResource (beforeTex.p, tex.p); fadeFrom = now (); }
 }
 void Stage::rest () { live.clear (); }
+void Stage::ask (Live& l, HWND h, HMONITOR m, bool pointer)
+{
+	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); if (to->of || m) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
+}
 void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
 {
 	l.used = true; const auto& k = s.kind;
 	if (k == "game" || k == "window" || k == "screen")
 	{
-		HWND want = nullptr; HMONITOR on = nullptr; if (k == "game") { if (game && (s.target.empty () || _wcsicmp (wide (s.target).c_str (), game.path.c_str ()) == 0)) want = game.h; } else if (t >= l.tryAt || l.grab) { if (k == "window") { want = l.grab && IsWindow (l.of) ? l.of : t >= l.tryAt ? findWindow (s.target) : nullptr; } else { if (t - monsAt > 1) { mons = screens (); monsAt = t; } for (const auto& m : mons) if (!on || utf8 (m.device) == s.target) on = m.h; } }
-		if (l.grab && (l.grab->over || (k == "screen" ? on != l.mon : want != l.of))) { l.grab.reset (); l.bmp = {}; l.from = nullptr; l.shape = 0; l.mon = nullptr; }
-		if (!l.grab) { l.of = want; l.mon = on; if ((want || on) && t >= l.tryAt) { l.tryAt = t + 1; l.grab = want ? grabWindow (dev.p, want, pointer) : grabScreen (dev.p, on, pointer); l.gotAt = t; } if (!l.grab) return; }
-		if (l.grab->look ()) { l.gotAt = t; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; }
-		else if (k == "game" && !l.from && !l.mon && t - l.gotAt > 2 && GetForegroundWindow () == want) { l.mon = MonitorFromWindow (want, MONITOR_DEFAULTTONEAREST); l.grab = grabScreen (dev.p, l.mon, pointer); l.gotAt = t; } // (some that take the whole screen over can only be seen that way)
+		HWND want = nullptr; HMONITOR on = nullptr; const bool busy = l.grab || l.making;
+		if (k == "game") { if (game && (s.target.empty () || _wcsicmp (wide (s.target).c_str (), game.path.c_str ()) == 0)) want = game.h; }
+		else if (k == "window") want = busy ? (l.making || IsWindow (l.of) ? l.of : nullptr) : nullptr;
+		else { if (t - monsAt > 1) { mons = screens (); monsAt = t; } for (const auto& m : mons) if (!on || utf8 (m.device) == s.target) on = m.h; }
+		if (busy && ((l.grab && l.grab->over) || (k == "screen" ? on != l.mon : want != l.of))) { l.grab.reset (); l.making.reset (); l.of = nullptr; l.mon = nullptr; if (!want && !on) { l.bmp = {}; l.from = nullptr; l.shape = 0; } } // (one that's followed by another stays in the picture until that's there)
+		if (!l.grab && !l.making && t >= l.tryAt && (want || on || k == "window")) { l.tryAt = t + 1; l.of = want; l.mon = on; ask (l, want, on, pointer); }
+		if (l.making && l.making->done) { l.grab = std::move (l.making->grab); if (k == "window") l.of = l.making->of; l.making.reset (); if (!l.grab && (l.of || l.mon)) l.grab = copyGrab (dev.p, l.mon ? nullptr : l.of, l.mon); l.gotAt = t; l.saw = false; l.counted = 0; }
+		if (!l.grab) { if (!l.making && !want && !on && l.bmp) { l.bmp = {}; l.from = nullptr; l.shape = 0; } return; }
+		if (l.grab->look ()) { l.gotAt = t; l.saw = fresh_ = true; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; }
+		else if (k == "game" && !l.saw && !l.mon && t - l.gotAt > 2 && GetForegroundWindow () == want) { l.mon = MonitorFromWindow (want, MONITOR_DEFAULTTONEAREST); l.grab.reset (); ask (l, nullptr, l.mon, pointer); } // (some that take the whole screen over can only be seen that way)
 	}
 	else if (k == "camera") { if (!l.cam || (l.cam->over () && t >= l.tryAt)) { l.tryAt = t + 5; l.cam = std::make_unique<Camera> (wide (s.target)); } if (l.cam->look (l.still)) { if (l.bmp && l.bmp->GetPixelSize ().width == (UINT32)l.still.w && l.bmp->GetPixelSize ().height == (UINT32)l.still.h) l.bmp->CopyFromMemory (nullptr, l.still.px.data (), (UINT32)l.still.w * 4); else l.bmp = made (l.still); l.shape = (double)l.still.w / l.still.h; } }
 	else if (k == "picture") { if (!l.bmp && t >= l.tryAt) { l.tryAt = t + 5; const Image i = decode (readFile (wide (s.target)), true); if (i && i.w <= 8192 && i.h <= 8192) { l.bmp = made (i); l.shape = (double)i.w / i.h; } } }
@@ -72,8 +81,9 @@ struct Song // asked for somewhere else, as Windows can take its time
 };
 void Stage::draw (const Game& game, bool pointer)
 {
-	static Song& song = *new Song; const double t = now (); for (auto& [id, l] : live) l.used = false;
+	static Song& song = *new Song; const double t = now (); fresh_ = false; for (auto& [id, l] : live) l.used = false;
 	for (const auto& s : scene.has) if (s.shown) { auto& l = live[s.id]; if (l.kind != s.kind || l.target != s.target) { l = {}; l.kind = s.kind; l.target = s.target; } see (l, s, game, pointer, t); } std::erase_if (live, [] (const auto& x) { return !x.second.used; });
+	if (fresh_) seen_.fresh++; if (freshAt > 0) seen_.still = std::max (seen_.still, t - freshAt); if (fresh_ || !freshAt) freshAt = t;
 	places.clear (); empty = true; d2->SetTarget (whole.p); d2->BeginDraw (); const D2D1_COLOR_F black {0, 0, 0, 1}; d2->Clear (&black); const Canvas c (d2.p); const double shape = (double)w / h;
 	for (auto i = scene.has.rbegin (); i != scene.has.rend (); ++i)
 	{

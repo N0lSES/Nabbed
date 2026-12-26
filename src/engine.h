@@ -26,11 +26,11 @@ class Writer // one file, written somewhere else so nothing waits for the disk
 {
 public:
 	struct End { fs::path to; bool ok = false; double length = 0; };
-	Writer (fs::path to, Shape, int64_t from, std::function<void (End)> done); ~Writer (); // from: when it starts, 90000 a second
+	Writer (fs::path to, Shape, int64_t from, std::function<void (End)> done, const std::vector<Packet>& first = {}); ~Writer (); // from: when it starts, 90000 a second. first: what there is already
 	void add (Packet); void close (); // close: that's all of it
 	bool failed () const { return bad; } const int64_t from; const fs::path to;
 private:
-	Shape shape; std::function<void (End)> done; std::mutex lock; std::condition_variable wake; std::deque<Packet> todo; bool last = false; std::atomic<bool> bad {false}; std::thread thread;
+	bool fit (Packet&) const; Shape shape; std::function<void (End)> done; std::mutex lock; std::condition_variable wake; std::deque<Packet> todo; bool last = false; std::atomic<bool> bad {false}; std::thread thread;
 };
 
 struct Kept { fs::path file; bool ok = false, whole = false; double length = 0; std::vector<double> marks; Image look; std::wstring game; std::vector<std::string> sounds; int w = 0, h = 0; std::wstring problem; }; // whole: a recording, not the last while
@@ -54,10 +54,11 @@ public:
 	Listener& sound () { return *ears; }
 private:
 	struct Ask { double at, seconds; fs::path to; Image look; std::wstring game; }; struct Roll { std::unique_ptr<Writer> file; fs::path to; double asked = 0, end = 0; struct Gap { int64_t a, b; }; std::shared_ptr<std::vector<Gap>> gaps = std::make_shared<std::vector<Gap>> (); bool back = false; std::shared_ptr<Image> look = std::make_shared<Image> (); std::wstring game; };
-	void run (); void turn (); void heard (int64_t, const float* const[], const float*); void packed (const Packet&); void settle (double heardTo); void show (); bool begin (); void end (bool keepRoll); Shape shapeNow () const; std::vector<double> marksIn (double a, double b) const; static constexpr int64_t OPEN = INT64_MAX;
-	Out out; std::mutex lock; std::thread thread; std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr, shownAt = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
+	void run (); void watch (); void turn (); void heard (int64_t, const float* const[], const float*); void packed (const Packet&); void settle (double heardTo); void show (); std::wstring about () const; bool begin (); void end (bool keepRoll); Shape shapeNow () const; std::vector<double> marksIn (double a, double b) const; static constexpr int64_t OPEN = INT64_MAX;
+	Out out; std::mutex voice, lock; std::thread thread, watching; Game found; std::vector<Screen> foundScreens; bool looked = false; std::atomic<bool> covered {false}; // voice: held while sound's being packed, and always taken before lock
+	 std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr, shownAt = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;
 	Stage stage; std::unique_ptr<Pack> pack; int skip = 0; Held held; std::vector<Ask> asks; std::unique_ptr<Roll> roll; std::vector<std::unique_ptr<Writer>> writing;
 	std::vector<std::unique_ptr<Voice>> voices; std::vector<int> from; std::vector<int64_t> said; std::vector<std::string> names; bool speak = false; int64_t block = -1; // from: which channel each track is, -1 for everything
-	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0, lateBefore = 0, late = 0; double seenTo = 0, most = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, gameAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
+	Com<IDXGISwapChain1> chain; UINT chainW = 0, chainH = 0; std::unique_ptr<Listener> ears; int64_t last = -1; int broke = 0, packedFrames = 0; int64_t missedBefore = 0, lateBefore = 0, late = 0; double seenTo = 0, most = 0; double shownWhen = 0, logAt = 0, slowest = 0; std::vector<Screen> mons; double startedAt = 0, fpsAt = 0; int frames = 0; struct Copy { int w; Image* to; HANDLE done; }; std::vector<Copy> copies; HANDLE timer = nullptr;
 };
 } // namespace nabbed

@@ -26,7 +26,7 @@ public:
 			if (dib) { SelectObject (mem, was); DeleteObject (dib); } BITMAPINFO q {}; q.bmiHeader = {sizeof (BITMAPINFOHEADER), a, -b, 1, 32, BI_RGB}; dib = CreateDIBSection (mem, &q, DIB_RGB_COLORS, (void**)&bits, nullptr, 0); if (!dib) return false; was = SelectObject (mem, dib); w = a; h = b;
 			D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (FAILED (dev->CreateTexture2D (&d, nullptr, tex.put ()))) return false; tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM);
 		}
-		BitBlt (mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY); GdiFlush (); ctx->UpdateSubresource (tex.p, 0, nullptr, bits, (UINT)w * 4, 0); return true;
+		BitBlt (mem, 0, 0, w, h, screen, r.left, r.top, SRCCOPY); GdiFlush (); ctx->UpdateSubresource (tex.p, 0, nullptr, bits, (UINT)w * 4, 0); came++; return true;
 	}
 private:
 	HWND win; HMONITOR mon; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; HDC screen, mem; HBITMAP dib = nullptr; HGDIOBJ was = nullptr; uint32_t* bits = nullptr;
@@ -35,8 +35,7 @@ private:
 std::unique_ptr<Grab> winGrab (ID3D11Device*, HWND, HMONITOR, bool) { return nullptr; }
 Playing playing () { return {}; }
 #endif
-std::unique_ptr<Grab> grabWindow (ID3D11Device* d, HWND h, bool p) { if (auto g = winGrab (d, h, nullptr, p)) return g; return std::make_unique<Copied> (d, h, nullptr); }
-std::unique_ptr<Grab> grabScreen (ID3D11Device* d, HMONITOR m, bool p) { if (auto g = winGrab (d, nullptr, m, p)) return g; return std::make_unique<Copied> (d, nullptr, m); }
+std::unique_ptr<Grab> copyGrab (ID3D11Device* d, HWND h, HMONITOR m) { return std::make_unique<Copied> (d, h, m); }
 
 std::vector<Screen> screens ()
 {

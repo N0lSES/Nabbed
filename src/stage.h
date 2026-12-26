@@ -30,14 +30,17 @@ public:
 	std::map<std::string, Area> places; // where each one was drawn
 	bool lost () const { return !dev || FAILED (dev->GetDeviceRemovedReason ()); }
 	bool empty = true; // nothing to see
+	void know (std::vector<Screen> s) { mons = std::move (s); monsAt = 1e18; } // the screens, so it needn't ask
+	struct Seen { int64_t came = 0, fresh = 0; double still = 0; }; Seen seen () { Seen s = seen_; for (auto& [id, l] : live) if (l.grab) s.came += l.grab->came - l.counted, l.counted = l.grab->came; seen_ = {}; return s; } // since it was last asked: how many pictures came, how many times there was a new one to draw, and the longest wait for one
 	void rest (); // lets go of the windows and cameras
 	int w = 0, h = 0; bool warp = false; std::wstring turn; // turn: whether Windows lets it go before a game
 	 Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1DeviceContext> d2;
 	Com<ID2D1Bitmap1> whole; // the picture, for the preview to draw
 private:
-	struct Live { std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
+	struct Live; struct Making { std::atomic<bool> done {false}; std::unique_ptr<Grab> grab; HWND of = nullptr; }; void ask (Live&, HWND, HMONITOR, bool pointer); // (somewhere else: Windows can take half a second over it)
+	struct Live { std::shared_ptr<Making> making; bool saw = false; int64_t counted = 0; std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
 	void see (Live&, const Source&, const Game&, bool pointer, double now); Com<ID2D1Bitmap1> wrap (ID3D11Texture2D*, bool target = false); Com<ID2D1Bitmap1> made (const Image&);
-	std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
+	Seen seen_; bool fresh_ = false; double freshAt = 0; std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
 };
 double now (); // seconds, for as long as the program runs
 HWND findWindow (const std::string& target); // "its program|its title": the title may have changed since

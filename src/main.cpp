@@ -271,11 +271,16 @@ static Image desktop () // what's really on the screen, for the build's own chec
 {
 	const int w = GetSystemMetrics (SM_CXSCREEN), h = GetSystemMetrics (SM_CYSCREEN); Image i (w, h); const HDC s = GetDC (nullptr), d = CreateCompatibleDC (s); BITMAPINFO b {}; b.bmiHeader = {sizeof (BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; void* p = nullptr; const HBITMAP m = CreateDIBSection (d, &b, DIB_RGB_COLORS, &p, nullptr, 0); const HGDIOBJ o = SelectObject (d, m); BitBlt (d, 0, 0, w, h, s, 0, 0, SRCCOPY | CAPTUREBLT); GdiFlush (); for (size_t k = 0; k < i.px.size (); k++) i.px[k] = ((uint32_t*)p)[k] | 0xFF000000u; SelectObject (d, o); DeleteObject (m); DeleteDC (d); ReleaseDC (nullptr, s); return i;
 }
+static uint64_t versionOf (const std::wstring& f) { DWORD no = 0; const DWORD n = GetFileVersionInfoSizeW (f.c_str (), &no); std::vector<char> d (n); VS_FIXEDFILEINFO* v = nullptr; UINT k = 0; return n && GetFileVersionInfoW (f.c_str (), 0, n, d.data ()) && VerQueryValueW (d.data (), L"\\", (void**)&v, &k) && v ? (uint64_t)v->dwFileVersionMS << 32 | v->dwFileVersionLS : 0; }
+static bool takeOver (HWND h) // an older Nabbed is still running (it starts with Windows, from wherever it was then): that one closes, and what it was recording is kept
+{
+	DWORD id = 0, n = 2048; GetWindowThreadProcessId (h, &id); const HANDLE p = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, id); if (!p) return false; wchar_t me[2048] = L"", it[2048] = L""; GetModuleFileNameW (nullptr, me, 2048); QueryFullProcessImageNameW (p, 0, it, &n); const uint64_t mine = versionOf (me), its = versionOf (it); const bool gone = its && mine > its && PostMessageW (h, WM_CLOSE, 0, 0) && WaitForSingleObject (p, 15000) == WAIT_OBJECT_0; CloseHandle (p); return gone;
+}
 int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 {
 	fs::path data = special (FOLDERID_RoamingAppData) / L"Nabbit" / L"Nabbed", cache = special (FOLDERID_LocalAppData) / L"Nabbit" / L"Nabbed", films = special (FOLDERID_Videos) / L"Nabbit" / L"Nabbed", shots = special (FOLDERID_Pictures) / L"Nabbit" / L"Nabbshots", check, pics; bool quiet = false; int n = 0; LPWSTR* a = CommandLineToArgvW (GetCommandLineW (), &n);
 	for (int i = 1; i < n; i++) { if (!wcscmp (a[i], L"--quiet")) quiet = true; if (!wcscmp (a[i], L"--check") && i + 2 < n) { check = fs::absolute (a[i + 1]); pics = fs::absolute (a[i + 2]); } } LocalFree (a);
-	if (check.empty ()) { CreateMutexW (nullptr, TRUE, L"NabbitNabbed"); if (GetLastError () == ERROR_ALREADY_EXISTS) { if (const HWND h = FindWindowW (L"NabbitNabbed", nullptr)) { AllowSetForegroundWindow (ASFW_ANY); PostMessageW (h, OPEN, 0, 0); } return 0; } } else { data = check / L"data"; cache = check / L"cache"; films = check / L"films"; shots = check / L"shots"; }
+	if (check.empty ()) { CreateMutexW (nullptr, TRUE, L"NabbitNabbed"); if (GetLastError () == ERROR_ALREADY_EXISTS) { const HWND h = FindWindowW (L"NabbitNabbed", nullptr); if (!h || !takeOver (h)) { if (h) { AllowSetForegroundWindow (ASFW_ANY); PostMessageW (h, OPEN, 0, 0); } return 0; } } } else { data = check / L"data"; cache = check / L"cache"; films = check / L"films"; shots = check / L"shots"; }
 	if (FAILED (OleInitialize (nullptr))) return 1; int code = 0;
 	{
 		if (!check.empty ()) // a made-up game, some clips of it, and a picture of each page
