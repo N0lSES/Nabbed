@@ -176,7 +176,7 @@ void Engine::turn ()
 		startedAt = 0; const double end = nabbed::now () + 0.02; bool got = stage.peek (); while (!got && !quit && nabbed::now () < end) { nap (0.0015); got = stage.peek (); }
 		const double u = nabbed::now (); const int64_t all = stage.shownYet (); if (all < cameAt || u - paceAt > 2) { paceFrom = all; paceAt = u; cameAt = all; } else if (u - paceAt >= 0.25) { pace = (double)(all - paceFrom) / (u - paceAt); paceFrom = all; paceAt = u; }
 		if (got && stage.shownAt () != cameWhen) { cameWhen = stage.shownAt (); shownThen = steady.next (cameWhen, stage.hz ()); }
-		const double gap = got ? shownThen - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.02 || shownThen >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for)
+		const double gap = got ? shownThen - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.2 || shownThen >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for. One that's only a little faster is taken whole: leaving one out now and then is a stutter)
 		{
 			nextAt = std::max (nextAt + 1.0 / fps, shownThen - 1.0 / fps); due = std::max (sent + 90, (int64_t)std::llround (shownThen * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
 			const auto slow = stage.slow (); const double before = std::exchange (wasThen, shownThen), wait = before > 0 ? shownThen - before : 0; if (wait > 0 && wait < 20)

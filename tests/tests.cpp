@@ -192,8 +192,8 @@ static std::vector<double> timesIn (const fs::path& p) // when each picture of a
 }
 struct Uneven final : public Grab // a game that shows about 55 pictures a second, never quite in step
 {
-	static inline std::vector<double> shown; static inline std::mutex m; static inline bool fast = false; static inline double early = 0; double next = 0; int n = 0; Com<ID3D11DeviceContext> x;
-	bool look () override { const double t = now (); if (!next) next = t; if (t < next) return false; if (!n) { at = next = t; } else at = next; if (fast) at += ((n * 7919) % 31 / 30.0 - 0.5) * 2 * 0.0011; n++; came++; { std::lock_guard l (m); shown.push_back (at); } next += fast ? 1 / 165.0 : (n % 60 == 40 ? 90 : n % 7 == 3 ? 27 : n % 5 == 1 ? 12 : 18) / 1000.0; const float c[4] {(float)(n % 50) / 50, 0.3f, 0.2f, 1}; Com<ID3D11Device> d; tex->GetDevice (d.put ()); Com<ID3D11RenderTargetView> v; if (SUCCEEDED (d->CreateRenderTargetView (tex.p, nullptr, v.put ()))) x->ClearRenderTargetView (v.p, c); return true; }
+	static inline std::vector<double> shown; static inline std::mutex m; static inline bool fast = false; static inline double rate = 165; double next = 0; int n = 0; Com<ID3D11DeviceContext> x;
+	bool look () override { const double t = now (); if (!next) next = t; if (t < next) return false; if (!n) { at = next = t; } else at = next; if (fast) at += ((n * 7919) % 31 / 30.0 - 0.5) * 2 * 0.0011; n++; came++; { std::lock_guard l (m); shown.push_back (at); } next += fast ? 1 / rate : (n % 60 == 40 ? 90 : n % 7 == 3 ? 27 : n % 5 == 1 ? 12 : 18) / 1000.0; const float c[4] {(float)(n % 50) / 50, 0.3f, 0.2f, 1}; Com<ID3D11Device> d; tex->GetDevice (d.put ()); Com<ID3D11RenderTargetView> v; if (SUCCEEDED (d->CreateRenderTargetView (tex.p, nullptr, v.put ()))) x->ClearRenderTargetView (v.p, c); return true; }
 };
 static void following () // what's shown is what's recorded, at the time it was
 {
@@ -216,6 +216,12 @@ static void mouse () // moved a thousand times a second, over a game that's draw
 {
 	double at = 10; int still = 0, over = 0; bool forward = true; for (int i = 0; i < 1000; i++) if (const double w = turnAfter (at, 10 + i / 1000.0, 165)) { forward = forward && w > at && w <= 10 + i / 1000.0; at = w; still++; }
 	at = 20; double next = 20; for (int i = 0; i < 1000; i++) { const double t = 20 + i / 1000.0; if (t >= next) { at = next; next += 1 / 165.0; } else if (turnAfter (at, t, 165)) over++; } printf ("the mouse moved 1000 times: %d pictures by itself, %d on top of a game's\n", still, over); IS (still > 60 && still <= 166 && !over && forward);
+}
+static void little () // a game that shows 63 a second, recorded at 60: every one of them
+{
+	Uneven::shown.clear (); Uneven::fast = true; Uneven::rate = 63; std::vector<Kept> got; std::mutex lock; Grab::instead = [] (ID3D11Device* on) -> std::unique_ptr<Grab> { auto p = std::make_unique<Uneven> (); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)(p->w = 320); d.Height = (UINT)(p->h = 180); d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (FAILED (on->CreateTexture2D (&d, nullptr, p->tex.put ()))) return nullptr; on->GetImmediateContext (p->x.put ()); return p; };
+	{ Engine::Out o; o.kept = [&] (Kept k) { std::lock_guard l (lock); got.push_back (std::move (k)); }; Engine e (std::move (o)); Config c; c.h = 180; c.fps = 60; c.onlyGames = false; c.hold = true; e.set (c); e.scene ({"x", {{"a", "screen", "", ""}}}); Sleep (7000); IS (e.save (5, dir / L"little.mp4")); for (int i = 0; i < 80; i++) { Sleep (100); std::lock_guard l (lock); if (!got.empty ()) break; } }
+	Grab::instead = nullptr; Uneven::fast = false; Uneven::rate = 165; IS (got.size () == 1 && got[0].ok); if (got.empty () || !got[0].ok) return; const auto v = timesIn (got[0].file); int holes = 0; for (size_t i = 1; i < v.size (); i++) holes += v[i] - v[i - 1] > 0.025; printf ("63 a second, recorded at 60: %zu pictures, %d left out\n", v.size (), holes); IS (v.size () > 250 && !holes);
 }
 static void faster (int want) // a screen that does 165 a second, recorded at 120, and as it is
 {
@@ -257,5 +263,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); following (); steady (); mouse (); faster (120); faster (0); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); following (); steady (); mouse (); little (); faster (120); faster (0); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

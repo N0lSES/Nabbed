@@ -9,6 +9,7 @@ What's recorded moves like the game did, and it keeps up with games that take ev
 - Times are evened out to the pace of the screen, as Windows gives them a millisecond or so off.
 - Recording fewer pictures than the screen shows no longer keeps a processor core busy.
 - A game that takes the whole graphics card while it loads no longer makes the encoder start over, which lost more than the wait did and split a recording in two.
+- A game that shows only a little more than what's recorded, 62 a second at 60 say, is recorded whole. Before, one was left out now and then, which looked like a stutter.
 - Moving the mouse no longer adds extra pictures to a recording.
 - The picture in Nabbed's own window is drawn on the side, and never holds up the recording.
 - Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does, as OBS does.
