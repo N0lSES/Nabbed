@@ -4,6 +4,7 @@
 #include "ui.h"
 #include <d2d1_1.h>
 #include <map>
+#include <utility>
 
 namespace nabbed
 {
@@ -33,7 +34,7 @@ public:
 	bool lost () const { return !dev || FAILED (dev->GetDeviceRemovedReason ()); }
 	bool empty = true; // nothing to see
 	void know (std::vector<Screen> s) { mons = std::move (s); monsAt = 1e18; } // the screens, so it needn't ask
-	struct Seen { int64_t came = 0, fresh = 0; double still = 0; const wchar_t* how = L""; }; Seen seen () { Seen s = seen_; for (auto& [id, l] : live) if (l.grab) s.came += l.grab->came - l.counted, l.counted = l.grab->came, s.how = l.grab->how; seen_ = {}; return s; } // since it was last asked: how many pictures came, how many times there was a new one to draw, and the longest wait for one
+	struct Seen { int64_t came = 0, fresh = 0; double still = 0; int64_t meanwhile = 0; const wchar_t* how = L""; }; Seen seen () { Seen s = seen_; for (auto& [id, l] : live) if (l.grab) s.came += l.grab->came - l.counted, l.counted = l.grab->came, s.how = l.grab->how, s.meanwhile = std::exchange (l.grab->meanwhile, 0), l.grab->gap = 0; seen_ = {}; return s; } // since it was last asked: how many pictures came, how many times there was a new one to draw, and the longest wait for one
 	void rest (); // lets go of the windows and cameras
 	int w = 0, h = 0; bool warp = false; std::wstring turn; // turn: whether Windows lets it go before a game
 	 Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1DeviceContext> d2;

@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.1.5
+## 0.1.6
 
 For games that take everything the graphics card has.
 
+- Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does, as OBS does.
 - A screen, and a game that fills one, is read straight off the screen, as OBS does. Before, Windows was asked to put a picture together for it, and next to a heavy game that came late.
 - When the card has more to do than it can, only new pictures are sent to be recorded, so copies of the same one don't take up the room. They count as missed.
 - The replay stays when the encoder has to start again. Before, it was emptied.
