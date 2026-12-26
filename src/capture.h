@@ -22,6 +22,7 @@ public:
 	int hz = 0; // how many a second the screen it's on does. 0: not known
 	double at = 0; // when this one was shown, by the program's clock
 	int64_t meanwhile = 0; double gap = 0; // the longest wait for a new one, and how many the screen showed during it: many, and it was only us that waited
+	std::atomic<int64_t> together {0}; double asking = 0; // asking: the longest it took to answer. together: how many were lost before they could be had: Windows handed over several as one, right after it was last asked
 	std::atomic<int64_t> came {0}; // how many pictures Windows has sent, wanted or not
 	static inline std::unique_ptr<Grab> (*instead) (ID3D11Device*) = nullptr; // for the tests: in place of a screen
 	static inline std::atomic<int64_t> every {83333}; // it needn't send them closer together than this, in ten-millionths of a second

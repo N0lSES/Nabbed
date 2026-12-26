@@ -39,12 +39,12 @@ public:
 			lostAt = t; Com<ID3D11Texture2D> f; if ((i.LastPresentTime.QuadPart || !tex) && r && SUCCEEDED (r.as (f))) // (otherwise only the pointer moved)
 			{
 				D3D11_TEXTURE2D_DESC d {}; f->GetDesc (&d); if (!tex || w != (int)d.Width || h != (int)d.Height) { D3D11_TEXTURE2D_DESC q {}; q.Width = d.Width; q.Height = d.Height; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_B8G8R8A8_UNORM; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (d.Format == q.Format && SUCCEEDED (dev->CreateTexture2D (&q, nullptr, tex.put ()))) { tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM); w = (int)d.Width; h = (int)d.Height; } else { tex = {}; over = true; } }
-				if (tex) { ctx->CopyResource (tex.p, f.p); const int64_t n = std::max<UINT> (1, i.AccumulatedFrames); came += n; fresh = true; at_ = i.LastPresentTime.QuadPart ? since (i.LastPresentTime.QuadPart) : t; if (freshAt > 0 && t - freshAt > gap) { gap = t - freshAt; meanwhile = n; } freshAt = t; }
+				if (tex) { ctx->CopyResource (tex.p, f.p); const int64_t n = std::max<UINT> (1, i.AccumulatedFrames); came += n; if (n > 1 && t - askedAt < 0.004) together += n - 1; fresh = true; at_ = i.LastPresentTime.QuadPart ? since (i.LastPresentTime.QuadPart) : t; if (freshAt > 0 && t - freshAt > gap) { gap = t - freshAt; meanwhile = n; } freshAt = t; }
 			}
 			f = {}; r = {}; dup->ReleaseFrame ();
 		}
 		else if (hr == DXGI_ERROR_WAIT_TIMEOUT) lostAt = t; else { dup = {}; tryAt = t; }
-		owed = arrow () || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
+		askedAt = now (); asking = std::max (asking, askedAt - t); owed = arrow () || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
 		const double when = owed ? turnAfter (at, t, hz) : 0; if (!when) return false; at = when; owed = false; return true; // (a mouse says it moved up to 8000 times a second. The screen shows that no oftener than anything else, and with the next picture if there is one)
 	}
 private:
@@ -53,7 +53,7 @@ private:
 		CURSORINFO c {}; c.cbSize = sizeof c; const bool on = arrows && tex && GetCursorInfo (&c) && (c.flags & CURSOR_SHOWING) && PtInRect (&box, c.ptScreenPos); if (!on) return std::exchange (pointed, false);
 		if (c.hCursor != which) { which = c.hCursor; hx = hy = 0; shape = arrowOf (c.hCursor, hx, hy); shapes++; } const int x = c.ptScreenPos.x - box.left - hx, y = c.ptScreenPos.y - box.top - hy; const bool same = pointed && x == px && y == py && shapes == drawn; pointed = (bool)shape; px = x; py = y; drawn = shapes; return !same && pointed;
 	}
-	HWND win; RECT box; double at_ = 0; bool arrows; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput> output; Com<IDXGIOutputDuplication> dup; double lostAt = now (), tryAt = 0, freshAt = 0; HCURSOR which = nullptr; bool owed = false; int hx = 0, hy = 0, drawn = 0;
+	HWND win; RECT box; double at_ = 0; bool arrows; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput> output; Com<IDXGIOutputDuplication> dup; double lostAt = now (), tryAt = 0, freshAt = 0; HCURSOR which = nullptr; bool owed = false; double askedAt = 0; int hx = 0, hy = 0, drawn = 0;
 };
 std::unique_ptr<Grab> outGrab (ID3D11Device* d, HMONITOR m, HWND game, bool pointer)
 {

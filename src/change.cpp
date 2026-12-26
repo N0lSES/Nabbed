@@ -31,7 +31,8 @@ struct Done // tells when the card has got as far as this
 	Com<ID3D11Fence> f; Com<ID3D11DeviceContext4> c; std::vector<HANDLE> ev; UINT64 n = 0;
 	bool start (ID3D11Device* d, ID3D11DeviceContext* x, int many) { Com<ID3D11Device5> q; if (FAILED (d->QueryInterface (__uuidof (ID3D11Device5), q.out ())) || FAILED (x->QueryInterface (__uuidof (ID3D11DeviceContext4), c.out ())) || FAILED (q->CreateFence (0, D3D11_FENCE_FLAG_NONE, __uuidof (ID3D11Fence), f.out ()))) return false; for (int i = 0; i < many; i++) ev.push_back (CreateEventW (nullptr, FALSE, FALSE, nullptr)); return true; }
 	bool mark (int k) { n++; ResetEvent (ev[(size_t)k]); return SUCCEEDED (c->Signal (f.p, n)) && SUCCEEDED (f->SetEventOnCompletion (n, ev[(size_t)k])); }
-	bool wait (int k) const { return WaitForSingleObject (ev[(size_t)k], 3000) == WAIT_OBJECT_0; }
+	// A game that's loading can keep the card to itself for seven seconds or more. What was asked for still gets done after, so it's worth the wait: starting over takes longer, and loses more
+	bool wait (int k, ID3D11Device* d) const { for (int i = 0; i < 30; i++) { if (WaitForSingleObject (ev[(size_t)k], 500) == WAIT_OBJECT_0) return true; if (FAILED (d->GetDeviceRemovedReason ())) return false; } return false; }
 	~Done () { for (const HANDLE h : ev) CloseHandle (h); }
 };
 
@@ -59,7 +60,7 @@ public:
 		if (!shaders (d, a, b)) { why = L"its shaders"; return false; } if (!done.start (d, ctx.p, many)) { why = L"this Windows is too old for it"; return false; } dev = main; for (int i = 0; i < many; i++) { auto t = room (d, w, h, DXGI_FORMAT_NV12, D3D11_BIND_RENDER_TARGET); if (!t || !onto (t.p)) { why = L"its pictures can't be drawn on"; return false; } to.push_back (std::move (t)); } return true;
 	}
 	bool go (ID3D11Texture2D* p, int k) override { const Held3d l (held.p); if (!draw (p, k) || !done.mark (k)) return false; ctx->Flush (); return true; }
-	bool wait (int k) override { return done.wait (k); }
+	bool wait (int k) override { return done.wait (k, main.p); }
 };
 class Handed final : public Change // video
 {
