@@ -17,6 +17,7 @@
 
 namespace nabbed
 {
+double since (int64_t);
 namespace cap = winrt::Windows::Graphics::Capture;
 using winrt::Windows::Foundation::Metadata::ApiInformation;
 static constexpr auto BGRA = winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized;
@@ -57,7 +58,7 @@ public:
 		if (shut) { over = true; return false; }
 		try
 		{
-			cap::Direct3D11CaptureFrame last {nullptr}; { std::lock_guard l (in->lock); in->fetch (); last = std::exchange (in->newest, nullptr); } if (!last) return false;
+			cap::Direct3D11CaptureFrame last {nullptr}; { std::lock_guard l (in->lock); in->fetch (); last = std::exchange (in->newest, nullptr); } if (!last) return false; { LARGE_INTEGER f; QueryPerformanceFrequency (&f); const int64_t c = last.SystemRelativeTime ().count (); at = std::max (at, since (c / 10000000 * f.QuadPart + c % 10000000 * f.QuadPart / 10000000)); }
 			const auto surface = last.Surface ().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess> (); winrt::com_ptr<ID3D11Texture2D> t; winrt::check_hresult (surface->GetInterface (winrt::guid_of<ID3D11Texture2D> (), t.put_void ())); D3D11_TEXTURE2D_DESC d; t->GetDesc (&d); const auto now = last.ContentSize (); D3D11_BOX b {0, 0, 0, std::min (d.Width, (UINT)std::max (1, now.Width)), std::min (d.Height, (UINT)std::max (1, now.Height)), 1}; bool ok = true; if (win) ok = clientBox (win, b.right, b.bottom, b);
 			if (ok)
 			{

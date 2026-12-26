@@ -126,14 +126,14 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 	}
 	if (FAILED (MFCreateSample (s.put ())) || FAILED (s->AddBuffer (b.p))) return {}; return s;
 }
-bool Pack::give (ID3D11Texture2D* p, int64_t n)
+bool Pack::giveAt (ID3D11Texture2D* p, int64_t n)
 {
 	if (nv)
 	{
 		if (bad || nv->broken ()) return false; const bool key = wantKey.exchange (false); if (!nv->give (p, n, key)) { if (key) wantKey = true; return false; } given++; return true;
 	}
 	if (!events) pump (); { std::lock_guard l (lock); if (bad || waiting.size () >= (events ? 16u : 8u)) return false; } auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
-	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); { std::lock_guard l (lock); waiting.push_back ({std::move (s), n}); } given++; if (!events) pump (); return true;
+	s->SetSampleTime (n * SECOND / 90000); s->SetSampleDuration (SECOND / want.fps); { std::lock_guard l (lock); waiting.push_back ({std::move (s), n}); } given++; if (!events) pump (); return true;
 }
 void Pack::feed ()
 {
@@ -165,7 +165,7 @@ bool Pack::out ()
 		Packet p; Bytes a, c; auto v = std::make_shared<Bytes> (unpackPicture (d, n, a, c, p.key)); all->Unlock ();
 		if (sps.empty () && !a.empty () && !c.empty ()) { sps = a; pps = c; } // (once: another thread reads them after the first picture)
 		if (sps.empty ()) { Com<IMFMediaType> q; UINT32 k = 0; if (SUCCEEDED (t->GetOutputCurrentType (0, q.put ())) && SUCCEEDED (q->GetBlobSize (MF_MT_MPEG_SEQUENCE_HEADER, &k)) && k) { Bytes h (k); bool no = false; q->GetBlob (MF_MT_MPEG_SEQUENCE_HEADER, h.data (), k, nullptr); unpackPicture (h.data (), k, sps, pps, no); } }
-		const int64_t f = (when * want.fps + SECOND / 2) / SECOND; made++; if (v->empty ()) return true; if (f <= last) { if (eager) careful = again = true; wrong (L"pictures out of order", S_OK); return false; } last = f; p.data = std::move (v); p.at = f * 90000 / want.fps; std::lock_guard l (lock); ready.push_back (std::move (p)); return true;
+		const int64_t f = (when * 90000 + SECOND / 2) / SECOND; made++; if (v->empty ()) return true; if (f <= last) { if (eager) careful = again = true; wrong (L"pictures out of order", S_OK); return false; } last = f; p.data = std::move (v); p.at = f; std::lock_guard l (lock); ready.push_back (std::move (p)); return true;
 	}
 	return false;
 }
@@ -173,7 +173,7 @@ std::vector<Packet> Pack::take ()
 {
 	if (nv)
 	{
-		std::vector<Packet> v; for (auto& o : nv->take ()) { Packet p; Bytes a, c; auto d = std::make_shared<Bytes> (unpackPicture (o.data.data (), o.data.size (), a, c, p.key)); if (sps.empty () && !a.empty () && !c.empty ()) { sps = a; pps = c; } made++; if (d->empty ()) continue; if (o.n <= last) { wrong (L"pictures out of order", S_OK); break; } last = o.n; p.data = std::move (d); p.at = o.n * 90000 / want.fps; v.push_back (std::move (p)); } return v;
+		std::vector<Packet> v; for (auto& o : nv->take ()) { Packet p; Bytes a, c; auto d = std::make_shared<Bytes> (unpackPicture (o.data.data (), o.data.size (), a, c, p.key)); if (sps.empty () && !a.empty () && !c.empty ()) { sps = a; pps = c; } made++; if (d->empty ()) continue; if (o.n <= last) { wrong (L"pictures out of order", S_OK); break; } last = o.n; p.data = std::move (d); p.at = o.n; v.push_back (std::move (p)); } return v;
 	}
 	if (!events) pump (); std::lock_guard l (lock); return std::exchange (ready, {});
 }

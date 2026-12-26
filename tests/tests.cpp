@@ -5,6 +5,9 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <strmif.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
 #include "../third_party/nvEncodeAPI.h"
 
 using namespace nabbed;
@@ -178,10 +181,30 @@ static void pointer () // each kind of pointer, on top of a plain blue screen
 {
 	Stage s; if (!s.start (640, 360)) return; pretendOn = s.dev.p; for (const auto id : {IDC_ARROW, IDC_IBEAM, IDC_HAND})
 	{
-		pretendWith = LoadCursorW (nullptr, id); Grab::instead = [] () -> std::unique_ptr<Grab> { auto p = std::make_unique<Pretend> (); std::vector<uint32_t> px (640 * 360, 0xFF2040E0); D3D11_TEXTURE2D_DESC d {}; d.Width = p->w = 640; d.Height = p->h = 360; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; const D3D11_SUBRESOURCE_DATA q {px.data (), 2560, 0}; pretendOn->CreateTexture2D (&d, &q, p->tex.put ()); int x = 0, y = 0; p->shape = arrowOf (pretendWith, x, y); p->shapes = 1; p->pointed = (bool)p->shape; p->px = 300; p->py = 200; return p; };
+		pretendWith = LoadCursorW (nullptr, id); Grab::instead = [] (ID3D11Device*) -> std::unique_ptr<Grab> { auto p = std::make_unique<Pretend> (); std::vector<uint32_t> px (640 * 360, 0xFF2040E0); D3D11_TEXTURE2D_DESC d {}; d.Width = p->w = 640; d.Height = p->h = 360; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; const D3D11_SUBRESOURCE_DATA q {px.data (), 2560, 0}; pretendOn->CreateTexture2D (&d, &q, p->tex.put ()); int x = 0, y = 0; p->shape = arrowOf (pretendWith, x, y); p->shapes = 1; p->pointed = (bool)p->shape; p->px = 300; p->py = 200; return p; };
 		Stage z; z.start (640, 360); pretendOn = z.dev.p; z.set ({"p", {{"a", "screen", "", ""}}}, false); for (int i = 0; i < 60; i++) { z.draw ({}, true); Sleep (10); } const Image i = z.copy (640); int changed = 0, outside = 0; if (i) for (int y = 0; y < 360; y++) for (int x = 0; x < 640; x++) if (!near_ (i.at (x, y), 0x2040E0, 3)) { changed++; if (x < 300 || y < 200 || x >= 364 || y >= 264) outside++; } printf ("a pointer: %d points of it seen, %d where they shouldn't be\n", changed, outside); IS (changed > 15 && changed < 1500 && !outside); if (id == IDC_ARROW) writeFile (dir / L"pointer.png", encode (i, Kind::png));
 	}
 	Grab::instead = nullptr;
+}
+static std::vector<double> timesIn (const fs::path& p) // when each picture of a file is shown
+{
+	std::vector<double> v; Com<IMFSourceReader> r; if (FAILED (MFCreateSourceReaderFromURL (p.c_str (), nullptr, r.put ()))) return v; r->SetStreamSelection ((DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE); r->SetStreamSelection ((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE); for (;;) { DWORD f = 0; LONGLONG t = 0; Com<IMFSample> s; if (FAILED (r->ReadSample ((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &f, &t, s.put ())) || f & MF_SOURCE_READERF_ENDOFSTREAM) return v; if (s) v.push_back ((double)t / 1e7); }
+}
+struct Uneven final : public Grab // a game that shows about 55 pictures a second, never quite in step
+{
+	static inline std::vector<double> shown; static inline std::mutex m; double next = 0; int n = 0; Com<ID3D11DeviceContext> x;
+	bool look () override { const double t = now (); if (!next) next = t; if (t < next) return false; if (!n) { at = next = t; } else at = next; n++; came++; { std::lock_guard l (m); shown.push_back (at); } next += (n % 7 == 3 ? 27 : n % 5 == 1 ? 12 : 18) / 1000.0; const float c[4] {(float)(n % 50) / 50, 0.3f, 0.2f, 1}; Com<ID3D11Device> d; tex->GetDevice (d.put ()); Com<ID3D11RenderTargetView> v; if (SUCCEEDED (d->CreateRenderTargetView (tex.p, nullptr, v.put ()))) x->ClearRenderTargetView (v.p, c); return true; }
+};
+static void following () // what's shown is what's recorded, at the time it was
+{
+	Uneven::shown.clear (); std::vector<Kept> got; std::mutex lock;
+	{
+		Engine::Out o; o.kept = [&] (Kept k) { std::lock_guard l (lock); got.push_back (std::move (k)); }; Engine e (std::move (o)); Config c; c.h = 360; c.fps = 60; c.onlyGames = false; c.hold = true; Grab::instead = [] (ID3D11Device* on) -> std::unique_ptr<Grab> { auto p = std::make_unique<Uneven> (); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)(p->w = 640); d.Height = (UINT)(p->h = 360); d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (FAILED (on->CreateTexture2D (&d, nullptr, p->tex.put ()))) return nullptr; on->GetImmediateContext (p->x.put ()); return p; };
+		e.set (c); e.scene ({"x", {{"a", "screen", "", ""}}}); Sleep (5000); const auto st = e.status (); IS (e.save (3, dir / L"uneven.mp4")); for (int i = 0; i < 80; i++) { Sleep (100); std::lock_guard l (lock); if (!got.empty ()) break; } printf ("following: %d fps, %lld of %lld missed, %.1f s held\n", st.fps, (long long)st.missed, (long long)st.all, st.held); IS (st.missed * 20 < st.all);
+	}
+	Grab::instead = nullptr; IS (got.size () == 1 && got[0].ok); if (got.empty () || !got[0].ok) return;
+	const auto when = timesIn (got[0].file); int right = 0; double worst = 0; std::vector<double> gaps, real; for (size_t i = 1; i < when.size (); i++) gaps.push_back (when[i] - when[i - 1]); for (size_t i = 1; i < Uneven::shown.size (); i++) real.push_back (Uneven::shown[i] - Uneven::shown[i - 1]);
+	size_t best = 0; int most = -1; for (size_t o = 0; o + gaps.size () <= real.size (); o++) { int k = 0; for (size_t i = 0; i < gaps.size (); i++) k += std::abs (gaps[i] - real[o + i]) < 0.0006; if (k > most) { most = k; best = o; } } right = most; (void)worst; (void)best; printf ("%zu pictures in the clip, %d of %zu gaps just as they were shown\n", when.size (), right, gaps.size ()); IS (gaps.size () > 100 && right * 10 > (int)gaps.size () * 8);
 }
 static void offTheScreen () // read off it, with the pointer on top
 {
@@ -215,5 +238,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); following (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

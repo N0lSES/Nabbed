@@ -18,9 +18,10 @@ public:
 	virtual bool look () = 0; // true: there's a new picture
 	Com<ID3D11Texture2D> tex; int w = 0, h = 0; bool over = false; // over: it's gone
 	const wchar_t* how = L"asked of Windows"; bool pointed = false; Image shape; int shapes = 0, px = 0, py = 0; // pointed: the pointer isn't in the picture, and goes on top. shapes: goes up with every new shape. px, py: where its corner goes
+	double at = 0; // when this one was shown, by the program's clock
 	int64_t meanwhile = 0; double gap = 0; // the longest wait for a new one, and how many the screen showed during it: many, and it was only us that waited
 	std::atomic<int64_t> came {0}; // how many pictures Windows has sent, wanted or not
-	static inline std::unique_ptr<Grab> (*instead) () = nullptr; // for the tests: in place of a screen
+	static inline std::unique_ptr<Grab> (*instead) (ID3D11Device*) = nullptr; // for the tests: in place of a screen
 	static inline std::atomic<int64_t> every {83333}; // it needn't send them closer together than this, in ten-millionths of a second
 };
 std::unique_ptr<Grab> outGrab (ID3D11Device*, HMONITOR, HWND game, bool pointer); // off the screen itself (capture_out.cpp). Null where it can't be. game: only for as long as that's in front

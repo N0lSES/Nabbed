@@ -5,7 +5,10 @@
 
 namespace nabbed
 {
-double now () { static const double f = [] { LARGE_INTEGER n; QueryPerformanceFrequency (&n); return (double)n.QuadPart; } (); static const int64_t from = [] { LARGE_INTEGER n; QueryPerformanceCounter (&n); return n.QuadPart; } (); LARGE_INTEGER n; QueryPerformanceCounter (&n); return (double)(n.QuadPart - from) / f; }
+static double perSecond () { static const double f = [] { LARGE_INTEGER n; QueryPerformanceFrequency (&n); return (double)n.QuadPart; } (); return f; }
+static int64_t begun () { static const int64_t from = [] { LARGE_INTEGER n; QueryPerformanceCounter (&n); return n.QuadPart; } (); return from; }
+double since (int64_t c) { return (double)(c - begun ()) / perSecond (); }
+double now () { const int64_t from = begun (); LARGE_INTEGER n; QueryPerformanceCounter (&n); return (double)(n.QuadPart - from) / perSecond (); }
 Area fitInside (const Area& b, double shape, double canvas)
 {
 	if (shape <= 0 || b.w <= 0 || b.h <= 0) return b; const double is = b.w / b.h * canvas; Area r = b; if (shape > is) { r.h = b.w * canvas / shape; r.y += (b.h - r.h) / 2; } else { r.w = b.h * shape / canvas; r.x += (b.w - r.w) / 2; } return r;
@@ -59,7 +62,7 @@ void Stage::compose () { if (plain && tex) { ctx->CopyResource (tex.p, plain.p);
 void Stage::rest () { compose (); live.clear (); }
 void Stage::ask (Live& l, HWND h, HMONITOR m, bool pointer)
 {
-	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (Grab::instead) to->grab = Grab::instead (); else if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
+	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (Grab::instead) to->grab = Grab::instead (d.p); else if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
 }
 void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
 {
@@ -73,9 +76,9 @@ void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, doubl
 		if (busy && ((l.grab && l.grab->over) || (k == "screen" ? on != l.mon : want != l.of))) { l.grab.reset (); l.making.reset (); l.of = nullptr; l.mon = nullptr; if (!want && !on) { l.bmp = {}; l.from = nullptr; l.shape = 0; } } // (one that's followed by another stays in the picture until that's there)
 		if (!l.grab && !l.making && t >= l.tryAt && (want || on || k == "window")) { l.tryAt = t + 1; l.of = want; l.mon = on; ask (l, want, on, pointer); }
 		if (k == "game" && l.grab && !l.mon && !l.making && !l.noOut && t >= l.tryAt && l.grab->how != std::wstring_view (L"off the screen") && GetForegroundWindow () == want && fillsScreen (want)) { l.tryAt = t + 3; ask (l, want, nullptr, pointer); } // (it's all there is to see now, so it can be read off the screen)
-		if (l.making && l.making->done) { l.grab = std::move (l.making->grab); l.noOut = l.making->full && l.grab && l.grab->how != std::wstring_view (L"off the screen"); l.arrow = {}; l.shapes = 0; if (k == "window") l.of = l.making->of; l.making.reset (); if (!l.grab && (l.of || l.mon)) l.grab = copyGrab (dev.p, l.mon ? nullptr : l.of, l.mon); l.gotAt = t; l.saw = false; l.counted = 0; }
+		if (l.making && l.making->done) { l.grab = std::move (l.making->grab); l.noOut = l.making->full && l.grab && l.grab->how != std::wstring_view (L"off the screen"); l.arrow = {}; l.shapes = 0; l.peeked = false; if (k == "window") l.of = l.making->of; l.making.reset (); if (!l.grab && (l.of || l.mon)) l.grab = copyGrab (dev.p, l.mon ? nullptr : l.of, l.mon); l.gotAt = t; l.saw = false; l.counted = 0; }
 		if (!l.grab) { if (!l.making && !want && !on && l.bmp) { l.bmp = {}; l.from = nullptr; l.shape = 0; } return; }
-		if (l.grab->look ()) { l.gotAt = t; l.saw = fresh_ = true; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; if (l.grab->pointed && l.shapes != l.grab->shapes) { l.shapes = l.grab->shapes; l.arrow = made (l.grab->shape); } }
+		if (bool newer = std::exchange (l.peeked, false); newer = l.grab->look () || newer, shown_ = l.grab->at, came_ = l.grab->came, newer) { l.gotAt = t; l.saw = fresh_ = true; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; if (l.grab->pointed && l.shapes != l.grab->shapes) { l.shapes = l.grab->shapes; l.arrow = made (l.grab->shape); } }
 		else if (k == "game" && !l.saw && !l.mon && t - l.gotAt > 2 && GetForegroundWindow () == want) { l.mon = MonitorFromWindow (want, MONITOR_DEFAULTTONEAREST); l.grab.reset (); ask (l, nullptr, l.mon, pointer); } // (some that take the whole screen over can only be seen that way)
 	}
 	else if (k == "camera") { if (!l.cam || (l.cam->over () && t >= l.tryAt)) { l.tryAt = t + 5; l.cam = std::make_unique<Camera> (wide (s.target)); } if (l.cam->look (l.still)) { if (l.bmp && l.bmp->GetPixelSize ().width == (UINT32)l.still.w && l.bmp->GetPixelSize ().height == (UINT32)l.still.h) l.bmp->CopyFromMemory (nullptr, l.still.px.data (), (UINT32)l.still.w * 4); else l.bmp = made (l.still); l.shape = (double)l.still.w / l.still.h; } }
@@ -86,6 +89,12 @@ struct Song // asked for somewhere else, as Windows can take its time
 	std::mutex lock; Playing now; std::atomic<bool> busy {false}; double at = -9;
 	Playing get (double t) { if (t - at > 2 && !busy.exchange (true)) { at = t; std::thread ([this] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); auto p = playing (); { std::lock_guard l (lock); now = std::move (p); } busy = false; CoUninitialize (); }).detach (); } std::lock_guard l (lock); return now; }
 };
+Stage::Live* Stage::only ()
+{
+	if (before && now () - fadeFrom < 0.3) return nullptr; const Source* one = nullptr; for (const auto& s : scene.has) if (s.shown) { if (one) return nullptr; one = &s; } if (!one || one->x != 0 || one->y != 0 || one->w != 1 || one->h != 1) return nullptr; const auto i = live.find (one->id); return i != live.end () && i->second.grab && !i->second.grab->over && i->second.saw && i->second.grab->at > 0 ? &i->second : nullptr;
+}
+bool Stage::follows () { return only () != nullptr; }
+bool Stage::peek () { Live* l = only (); if (!l) return false; if (l->grab->look ()) l->peeked = true; shown_ = l->grab->at; came_ = l->grab->came; return l->peeked; }
 void Stage::draw (const Game& game, bool pointer)
 {
 	static Song& song = *new Song; const double t = now (); fresh_ = false; for (auto& [id, l] : live) l.used = false;

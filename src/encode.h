@@ -31,7 +31,8 @@ public:
 	bool worked () const { return made > 30; }
 	std::wstring times () { return nv ? nv->times () : std::wstring (); } // for the log
 	bool card = false; std::wstring name; Bytes sps, pps; // sps, pps: known once the first picture is out
-	bool give (ID3D11Texture2D* picture, int64_t n); // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
+	bool give (ID3D11Texture2D* p, int64_t n) { return giveAt (p, n * 90000 / want.fps); } bool giveAt (ID3D11Texture2D*, int64_t at); // at: when it's shown, 90000 a second
+	// // BGRA, the size it was made for. n: which picture this is. False if it's too busy, and this one's left out
 	std::vector<Packet> take (); // what's ready
 	double behind () const { if (nv) return (double)nv->underway () / want.fps; std::lock_guard l (lock); return (double)waiting.size () / want.fps; } // how much it still has to do, in seconds
 	void key () { wantKey = true; } // the next one can start a video

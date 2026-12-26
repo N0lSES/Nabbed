@@ -28,6 +28,9 @@ public:
 	void draw (const Game&, bool pointer); // onto the picture
 	ID3D11Texture2D* picture () const { return plain ? plain.p : tex.p; }
 	bool news () const { return fresh_ || !plain; } // not the same picture as last time
+	bool follows (); // it's one thing in the whole picture, that says when each picture of it was shown
+	bool peek (); // has it shown another one? For follows. draw is what takes it
+	double shownAt () const { return shown_; } int64_t shownYet () const { return came_; } // after draw or peek: when it was, and how many there have been
 	void compose (); // whole, if what's in picture was only one thing and wasn't drawn onto it
 	Image copy (int w); // as it is now. w: how wide
 	std::map<std::string, Area> places; // where each one was drawn
@@ -41,10 +44,11 @@ public:
 	Com<ID2D1Bitmap1> whole; // the picture, for the preview to draw
 private:
 	Com<ID3D11Texture2D> plain; struct Live; struct Making { std::atomic<bool> done {false}; std::unique_ptr<Grab> grab; HWND of = nullptr; bool full = false; }; void ask (Live&, HWND, HMONITOR, bool pointer); // (somewhere else: Windows can take half a second over it)
-	struct Live { std::shared_ptr<Making> making; Com<ID2D1Bitmap1> arrow; int shapes = 0; bool noOut = false, saw = false; int64_t counted = 0; std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
+	struct Live { std::shared_ptr<Making> making; Com<ID2D1Bitmap1> arrow; int shapes = 0; bool noOut = false, saw = false, peeked = false; int64_t counted = 0; std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
 	void see (Live&, const Source&, const Game&, bool pointer, double now); Com<ID2D1Bitmap1> wrap (ID3D11Texture2D*, bool target = false); Com<ID2D1Bitmap1> made (const Image&);
-	Seen seen_; bool fresh_ = false; double freshAt = 0; std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
+	Live* only (); double shown_ = 0; int64_t came_ = 0; Seen seen_; bool fresh_ = false; double freshAt = 0; std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;
 };
+double since (int64_t counter); // the same clock, for something Windows gave the time of (QueryPerformanceCounter)
 double now (); // seconds, for as long as the program runs
 HWND findWindow (const std::string& target); // "its program|its title": the title may have changed since
 } // namespace nabbed

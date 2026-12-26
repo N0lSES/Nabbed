@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.1.6
+## 0.1.7
 
-For games that take everything the graphics card has.
+What's recorded moves like the game did, and it keeps up with games that take everything the graphics card has.
 
+- Every frame a game or a screen shows is recorded when it comes, with the exact time it was shown. Before, Nabbed took a picture 60 times a second by its own clock, which skipped some frames and doubled others.
 - Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does, as OBS does.
 - A screen, and a game that fills one, is read straight off the screen, as OBS does. Before, Windows was asked to put a picture together for it, and next to a heavy game that came late.
 - When the card has more to do than it can, only new pictures are sent to be recorded, so copies of the same one don't take up the room. They count as missed.
