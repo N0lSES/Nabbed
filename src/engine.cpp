@@ -122,7 +122,7 @@ bool Engine::begin () // the encoder, and everything that goes with it
 }
 void Engine::line (bool seen, bool playing)
 {
-	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[480]; swprintf (s, 480, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms, encoder at most %.0f ms behind. New pictures: %.1f a second of %.1f that came, at most %.0f ms without one%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore), (long long)std::exchange (spared, 0), slowest * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.still * 1000, playing ? L", in a game" : L"", seen ? L", window open" : L"");
+	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[520]; swprintf (s, 520, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms, encoder at most %.0f ms behind. New pictures: %.1f a second of the %.1f there were (%ls), at most %.0f ms without one%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore - spared), (long long)std::exchange (spared, 0), slowest * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.how, q.still * 1000, playing ? L", in a game" : L"", seen ? L", window open" : L"");
 	const auto w = pack->times (); out.log (s + (w.empty () ? L"" : L". A picture: " + w) + strain.now ()); missedBefore = m; lateBefore = late; most = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0;
 }
 void Engine::end (bool keepRoll)
@@ -161,7 +161,7 @@ void Engine::turn ()
 	if (pack)
 	{
 		bool full = false; { std::lock_guard l (lock); if (roll && (!roll->file || roll->back)) pack->key (); }
-		const bool same = !stage.news () && pack->behind () * fps > 3 && n - sent < fps / 4; if (same) spared++; // (when the card has more to do than it can, there's only room for what's new)
+		const bool same = !stage.news () && pack->behind () * fps > 3 && n - sent < fps / 4; if (same) { spared++; std::lock_guard l (lock); st.missed++; } // (when the card has more to do than it can, there's only room for what's new)
 		else { const bool late_ = n - keyAt > fps + 1; if (late_) pack->key (); full = !pack->give (stage.picture (), n); if (!full) { sent = n; if (++packs >= fps || late_) { packs = 0; keyAt = n; } } } // (one a second that can start a clip, however few get through)
 		auto ready = pack->take (); std::lock_guard l (lock); st.missed += skipped + full; st.all += skipped + 1; late += skipped; most = std::max (most, pack->behind ()); for (const auto& p : ready) packed (p); if (!speak && ears) settle (nabbed::now ());
 		if (roll && roll->file && roll->file->failed ()) { roll->end = 0.001; rolling = false; } if (!asks.empty () && nabbed::now () - asks.front ().at > 3) settle (nabbed::now ()); // (no sound to wait for)

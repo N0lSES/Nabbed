@@ -173,6 +173,13 @@ static bool packing ()
 	  Make same; same.parts = {{f}}; same.to = dir / L"same.mp4"; IS (make (same, part, stop, why)); IS (readFile (same.to) == readFile (f)); IS (splitSound (f, dir / L"split", stop)); IS (fs::file_size (dir / L"split" / L"2.wav", no) > 500000 && !fs::exists (dir / L"split" / L"0.wav", no)); }
 	return true;
 }
+static void offTheScreen () // read off it, with the pointer on top
+{
+	Stage s; if (!s.start (640, 360)) return; const auto all = screens (); if (all.empty ()) return; const auto g = outGrab (s.dev.p, all[0].h, nullptr, true); printf ("reading it off the screen: %s\n", g ? "yes" : "no"); if (!g) return; WNDCLASSW c {}; c.lpfnWndProc = DefWindowProcW; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.lpszClassName = L"NabbedShows"; RegisterClassW (&c); const HWND w = CreateWindowExW (WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"NabbedShows", L"", WS_POPUP | WS_VISIBLE, 0, 0, 300, 300, nullptr, nullptr, nullptr, nullptr); SetCursorPos (150, 150);
+	const auto paint = [&] (int v) { const HDC d = GetDC (w); const HBRUSH b = CreateSolidBrush (RGB (v, 40, 0)); const RECT q {0, 0, 300, 300}; FillRect (d, &q, b); DeleteObject (b); ReleaseDC (w, d); GdiFlush (); MSG m; while (PeekMessageW (&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW (&m); }; int fresh = 0; const double from = now (); for (int i = 0; now () < from + 2; i++) { paint (i % 200); fresh += g->look (); Sleep (8); }
+	for (int i = 0; i < 20; i++) { paint (201); g->look (); Sleep (20); } printf ("%d new ones of %d there were, %d x %d, pointer %d at %d, %d (%d x %d)\n", fresh, (int)g->came, g->w, g->h, g->pointed, g->px, g->py, g->shape.w, g->shape.h); IS (g->w == all[0].box.w && g->h == all[0].box.h && fresh > 20 && g->came >= 20 && !g->over);
+	if (g->tex) { D3D11_TEXTURE2D_DESC d; g->tex->GetDesc (&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; Com<ID3D11Texture2D> r; s.dev->CreateTexture2D (&d, nullptr, r.put ()); s.ctx->CopyResource (r.p, g->tex.p); D3D11_MAPPED_SUBRESOURCE m {}; if (SUCCEEDED (s.ctx->Map (r.p, 0, D3D11_MAP_READ, 0, &m))) { const uint32_t p = *(const uint32_t*)((const char*)m.pData + (size_t)250 * m.RowPitch + 40 * 4); printf ("what's in it: %06X\n", p & 0xFFFFFF); IS (near_ (p, 0xC92800, 3)); s.ctx->Unmap (r.p, 0); } } DestroyWindow (w);
+}
 static void engine ()
 {
 	{ Stage s; IS (s.start (640, 360)); const auto all = screens (); IS (!all.empty ()); if (!all.empty ()) { const auto g = winGrab (s.dev.p, nullptr, all[0].h, true); printf ("Windows' own way of seeing a screen: %s\n", g ? "yes" : "no"); if (g) { bool saw = false; for (int i = 0; i < 100 && !saw; i++) { saw = g->look (); Sleep (10); } IS (saw && g->w == all[0].box.w && g->h == all[0].box.h);
@@ -198,5 +205,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); offTheScreen (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

@@ -11,10 +11,10 @@ namespace nabbed
 {
 static std::wstring lower (std::wstring s) { for (auto& c : s) c = (wchar_t)towlower (c); return s; }
 
-class Copied final : public Grab // off the screen itself: slower, for where Windows can't do it the other way
+class Copied final : public Grab // point by point: slower, for where Windows can't do it the other way
 {
 public:
-	Copied (ID3D11Device* d, HWND a, HMONITOR b) : win (a), mon (b) { d->AddRef (); dev.p = d; d->GetImmediateContext (ctx.put ()); screen = GetDC (nullptr); mem = CreateCompatibleDC (screen); }
+	Copied (ID3D11Device* d, HWND a, HMONITOR b) : win (a), mon (b) { how = L"copied"; d->AddRef (); dev.p = d; d->GetImmediateContext (ctx.put ()); screen = GetDC (nullptr); mem = CreateCompatibleDC (screen); }
 	~Copied () { if (dib) { SelectObject (mem, was); DeleteObject (dib); } DeleteDC (mem); ReleaseDC (nullptr, screen); }
 	bool look () override
 	{
@@ -78,7 +78,7 @@ std::wstring gameName (const std::wstring& path, const std::wstring& title, cons
 	const auto p = lower (path); for (const auto* s : PLACES) if (const auto i = p.find (s); i != std::wstring::npos) { const size_t a = i + wcslen (s), b = path.find (L'\\', a); if (b != std::wstring::npos && b > a) return path.substr (a, b - a); } // (stores name the folder after the game)
 	if (!title.empty () && title.size () < 40) return title; return !said.empty () ? said : !path.empty () ? fs::path (path).stem ().wstring () : L"Game";
 }
-static bool fillsScreen (HWND h) { RECT r; MONITORINFO i {}; i.cbSize = sizeof i; if (!GetWindowRect (h, &r) || !GetMonitorInfoW (MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), &i)) return false; const LONG_PTR st = GetWindowLongPtrW (h, GWL_STYLE); return (st & WS_CAPTION) != WS_CAPTION && r.left <= i.rcMonitor.left && r.top <= i.rcMonitor.top && r.right >= i.rcMonitor.right && r.bottom >= i.rcMonitor.bottom; }
+bool fillsScreen (HWND h) { RECT r; MONITORINFO i {}; i.cbSize = sizeof i; if (!GetWindowRect (h, &r) || !GetMonitorInfoW (MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), &i)) return false; const LONG_PTR st = GetWindowLongPtrW (h, GWL_STYLE); return (st & WS_CAPTION) != WS_CAPTION && r.left <= i.rcMonitor.left && r.top <= i.rcMonitor.top && r.right >= i.rcMonitor.right && r.bottom >= i.rcMonitor.bottom; }
 Game findGame (const Game& now, const std::vector<std::wstring>& also)
 {
 	const auto count = [&] (HWND h) -> Game

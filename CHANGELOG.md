@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.1.4
+## 0.1.5
 
 For games that take everything the graphics card has.
 
-- When the card has more to do than it can, only new pictures are sent to be recorded. Before, copies of the same one took up the room.
+- A screen, and a game that fills one, is read straight off the screen, as OBS does. Before, Windows was asked to put a picture together for it, and next to a heavy game that came late.
+- When the card has more to do than it can, only new pictures are sent to be recorded, so copies of the same one don't take up the room. They count as missed.
 - The replay stays when the encoder has to start again. Before, it was emptied.
 - However few pictures get through, there's still one a second that a clip can start from.
 - What's recorded is most often one game or one screen, and that goes straight to the encoder now, with less work for the card.
