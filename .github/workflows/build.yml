@@ -28,6 +28,19 @@ jobs:
           "exit code $($p.ExitCode)"; Get-Content look/why.txt -ErrorAction SilentlyContinue; Get-Content look/data/log.txt -ErrorAction SilentlyContinue; Get-ChildItem look/web*.txt | ForEach-Object { "$($_.Name): $(Get-Content $_)" }
           if ($p.ExitCode -ne 0) { throw "It stopped" }
           Get-Item build/Release/Nabbed.exe | Select-Object Length
+      - name: A newer one takes over from the first release
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $d = "$env:APPDATA\Nabbit\Nabbed"; New-Item -ItemType Directory -Force $d, old | Out-Null; '{"welcomed":true,"hold":true,"onlyGames":false,"startup":true}' | Set-Content "$d\settings.json"
+          gh release download v0.1.0 -p Nabbed.exe -D old
+          $a = Start-Process old/Nabbed.exe -ArgumentList '--quiet' -PassThru; Start-Sleep 8; if ($a.HasExited) { throw 'The old one did not start' }
+          $b = Start-Process build/Release/Nabbed.exe -ArgumentList '--quiet' -PassThru; Start-Sleep 12
+          "old gone: $($a.HasExited), new running: $(-not $b.HasExited)"; Get-Content "$d\log.txt"; $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Nabbed; "starts with Windows: $run"
+          $c = Start-Process old/Nabbed.exe -ArgumentList '--quiet' -PassThru; Start-Sleep 4; "an old one again: gone $($c.HasExited), new still running: $(-not $b.HasExited)"
+          $ok = $a.HasExited -and -not $b.HasExited -and $c.HasExited -and $run -like '*Release*'; Stop-Process -Id $b.Id -ErrorAction SilentlyContinue; if (-not $ok) { throw 'It did not take over' }
       - name: Play the files with something that isn't Windows
         if: ${{ !cancelled() }}
         shell: pwsh

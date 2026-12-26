@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+Smoother in games, and sure to be the one that's running.
+
+- Opening a newer Nabbed closes the older one that started with Windows, and takes its place. Before, the old one simply stayed.
+- It always records the newest picture. A game faster than 60 fps could fill up the queue, and Nabbed got pictures that were already old.
+- Drawing no longer waits for anything slow: looking for games, starting to capture a window, packing the sound, or saving a clip.
+- The picture in Nabbed's window isn't drawn while a game covers it.
+- The log says how many new pictures a second the game really gave, so stutter can be traced.
+
 ## 0.1.1
 
 For games that take everything the graphics card has.
