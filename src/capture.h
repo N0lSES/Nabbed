@@ -18,6 +18,7 @@ public:
 	virtual bool look () = 0; // true: there's a new picture
 	Com<ID3D11Texture2D> tex; int w = 0, h = 0; bool over = false; // over: it's gone
 	const wchar_t* how = L"asked of Windows"; bool pointed = false; Image shape; int shapes = 0, px = 0, py = 0; // pointed: the pointer isn't in the picture, and goes on top. shapes: goes up with every new shape. px, py: where its corner goes
+	int hz = 0; // how many a second the screen it's on does. 0: not known
 	double at = 0; // when this one was shown, by the program's clock
 	int64_t meanwhile = 0; double gap = 0; // the longest wait for a new one, and how many the screen showed during it: many, and it was only us that waited
 	std::atomic<int64_t> came {0}; // how many pictures Windows has sent, wanted or not
@@ -30,7 +31,8 @@ std::unique_ptr<Grab> copyGrab (ID3D11Device*, HWND, HMONITOR); // the slow way,
 // Windows' own way of doing it (capture_win.cpp). Null where it can't. It can take a while, so it's asked for from another thread
 std::unique_ptr<Grab> winGrab (ID3D11Device*, HWND, HMONITOR, bool pointer);
 
-struct Screen { std::wstring device, name; Box box; HMONITOR h = nullptr; bool main = false; };
+struct Screen { std::wstring device, name; Box box; HMONITOR h = nullptr; bool main = false; int hz = 60; };
+int hzOf (HMONITOR); // how many pictures a second it does
 std::vector<Screen> screens ();
 struct Window { HWND h = nullptr; DWORD pid = 0; std::wstring title, path, name; }; // path: its program. name: what to call it
 std::vector<Window> windows (); // front to back, without Windows' own

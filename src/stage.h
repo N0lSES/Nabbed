@@ -28,6 +28,8 @@ public:
 	void draw (const Game&, bool pointer); // onto the picture
 	ID3D11Texture2D* picture () const { return plain ? plain.p : tex.p; }
 	bool news () const { return fresh_ || !plain; } // not the same picture as last time
+	int rate (const Game&); // how many a second the screen does that's being recorded
+	int hz (); // the same, for what follows says
 	bool follows (); // it's one thing in the whole picture, that says when each picture of it was shown
 	bool peek (); // has it shown another one? For follows. draw is what takes it
 	double shownAt () const { return shown_; } int64_t shownYet () const { return came_; } // after draw or peek: when it was, and how many there have been

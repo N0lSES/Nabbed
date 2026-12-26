@@ -38,8 +38,15 @@ private:
 struct Kept { fs::path file; bool ok = false, whole = false; double length = 0; std::vector<double> marks; Image look; std::wstring game; std::vector<std::string> sounds; int w = 0, h = 0; std::wstring problem; }; // whole: a recording, not the last while
 struct Config
 {
-	int h = 1080, fps = 60; double quality = 1; bool hold = true, onlyGames = true, pointer = true, whole = false; double seconds = 30; // h: 0 for as big as the screen. whole: records games from start to end by itself
+	int h = 1080, fps = 60; /* 0: as many as the screen does */ double quality = 1; bool hold = true, onlyGames = true, pointer = true, whole = false; double seconds = 30; // h: 0 for as big as the screen. whole: records games from start to end by itself
 	bool track[CHANNELS] {true, true, true, true}; std::vector<std::wstring> games; bool operator== (const Config&) const = default;
+};
+// A screen shows its pictures at an even pace, but Windows says when each one was shown give or take a millisecond or so. This finds the pace, and gives the
+// times as they really were. A screen without a pace of its own (G-Sync, FreeSync) shows them whenever they come, and then what Windows says is left alone.
+struct Steady
+{
+	double at = 0, step = 0, off = 0.25; int hz = 0; // off: how far from the pace they are, as a part of it. A quarter is what no pace at all gives
+	double next (double shown, int rate);
 };
 int bitsFor (int w, int h, int fps, double quality);
 struct Status { bool on = false, card = false, recording = false, paused = false, empty = true; int fps = 0, w = 0, h = 0; int64_t missed = 0, all = 0; double held = 0, recorded = 0, memory = 0; std::wstring encoder, game, problem; };
@@ -58,7 +65,7 @@ public:
 private:
 	struct Ask { double at, seconds; fs::path to; Image look; std::wstring game; }; struct Roll { std::unique_ptr<Writer> file; fs::path to; double asked = 0, end = 0; struct Gap { int64_t a, b; }; std::shared_ptr<std::vector<Gap>> gaps = std::make_shared<std::vector<Gap>> (); bool back = false; std::shared_ptr<Image> look = std::make_shared<Image> (); std::wstring game; };
 	void run (); void watch (); void turn (); void heard (int64_t, const float* const[], const float*); void packed (const Packet&); void settle (double heardTo); void show (); std::wstring about () const; bool begin (); void end (bool keepRoll); Shape shapeNow () const; std::vector<double> marksIn (double a, double b) const; static constexpr int64_t OPEN = INT64_MAX;
-	void line (bool seen, bool playing); Strain strain; Bytes sps, pps; int64_t cameAt = 0, paceFrom = 0, lostNow = 0; double pace = 0, paceAt = 0, preview = 0; // following what's shown: how much of it has been seen to, and how fast it goes
+	void line (bool seen, bool playing); Strain strain; Bytes sps, pps; int64_t cameAt = 0, paceFrom = 0, lostNow = 0; double pace = 0, paceAt = 0, preview = 0, cameWhen = 0, shownThen = 0; Steady steady; // following what's shown: how much of it has been seen to, and how fast it goes
 	int64_t sent = 0, keyAt = 0, spared = 0; int packs = 0; // sps, pps: what's held was packed with. spared: pictures that were the same as the one before, not sent as the card had enough to do
 	Out out; std::mutex voice, lock; std::thread thread, watching; Game found; std::vector<Screen> foundScreens; bool looked = false; std::atomic<bool> covered {false}; // voice: held while sound's being packed, and always taken before lock
 	 std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;

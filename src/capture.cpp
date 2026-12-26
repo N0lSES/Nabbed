@@ -37,10 +37,14 @@ Playing playing () { return {}; }
 #endif
 std::unique_ptr<Grab> copyGrab (ID3D11Device* d, HWND h, HMONITOR m) { return std::make_unique<Copied> (d, h, m); }
 
+int hzOf (HMONITOR m)
+{
+	MONITORINFOEXW i {}; i.cbSize = sizeof i; DEVMODEW q {}; q.dmSize = sizeof q; return m && GetMonitorInfoW (m, &i) && EnumDisplaySettingsW (i.szDevice, ENUM_CURRENT_SETTINGS, &q) && q.dmDisplayFrequency > 1 ? (int)q.dmDisplayFrequency : 60;
+}
 std::vector<Screen> screens ()
 {
 	std::vector<Screen> v; EnumDisplayMonitors (nullptr, nullptr, [] (HMONITOR h, HDC, LPRECT r, LPARAM p) -> BOOL { MONITORINFOEXW i {}; i.cbSize = sizeof i; GetMonitorInfoW (h, &i); ((std::vector<Screen>*)p)->push_back ({i.szDevice, L"", Box::of (*r), h, (i.dwFlags & MONITORINFOF_PRIMARY) != 0}); return TRUE; }, (LPARAM)&v);
-	std::sort (v.begin (), v.end (), [] (const Screen& a, const Screen& b) { return a.main != b.main ? a.main : a.box.x < b.box.x; }); int n = 0; for (auto& s : v) s.name = L"Screen " + std::to_wstring (++n) + (s.main ? L", your main one" : L""); return v;
+	std::sort (v.begin (), v.end (), [] (const Screen& a, const Screen& b) { return a.main != b.main ? a.main : a.box.x < b.box.x; }); int n = 0; for (auto& s : v) s.name = L"Screen " + std::to_wstring (++n) + (s.main ? L", your main one" : L""), s.hz = hzOf (s.h); return v;
 }
 static std::wstring pathOf (DWORD id) { const HANDLE p = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id); if (!p) return {}; wchar_t f[1024]; DWORD n = 1024; const bool ok = QueryFullProcessImageNameW (p, 0, f, &n); CloseHandle (p); return ok ? std::wstring (f, n) : L""; }
 static std::wstring readName (const std::wstring& f)

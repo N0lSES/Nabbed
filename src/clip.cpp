@@ -24,7 +24,7 @@ ClipInfo clipInfo (const fs::path& p)
 	ClipInfo c; const auto r = reader (p); if (!r) return c; const auto v = streams (r.p, MFMediaType_Video); if (v.empty ()) return c; Com<IMFMediaType> t; r->GetNativeMediaType (v[0], 0, t.put ()); UINT32 w = 0, h = 0, a = 30, b = 1; MFGetAttributeSize (t.p, MF_MT_FRAME_SIZE, &w, &h); MFGetAttributeRatio (t.p, MF_MT_FRAME_RATE, &a, &b);
 	MFVideoArea z {}; if (SUCCEEDED (t->GetBlob (MF_MT_MINIMUM_DISPLAY_APERTURE, (UINT8*)&z, sizeof z, nullptr)) && z.Area.cx > 0) { w = (UINT32)z.Area.cx; h = (UINT32)z.Area.cy; }
 	PROPVARIANT q; PropVariantInit (&q); if (SUCCEEDED (r->GetPresentationAttribute ((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &q))) c.length = (double)q.uhVal.QuadPart / SECOND; PropVariantClear (&q);
-	c.w = (int)w; c.h = (int)h; const double f = b ? (double)a / b : 30; c.fps = f > 100 ? 120 : f > 45 ? 60 : f > 27 ? 30 : std::clamp ((int)std::lround (f), 5, 30); c.sounds = (int)streams (r.p, MFMediaType_Audio).size (); return c; // (one that skipped a few now and then isn't 59)
+	c.w = (int)w; c.h = (int)h; const double f = b ? (double)a / b : 30; c.fps = f > 130 ? 0 : f > 100 ? 120 : f > 45 ? 60 : f > 27 ? 30 : std::clamp ((int)std::lround (f), 5, 30); if (!c.fps) { c.fps = std::min (240, (int)std::lround (f)); for (const int s : {144, 165, 170, 180, 200, 240}) if (std::abs (f - s) < s * 0.025) c.fps = s; } c.sounds = (int)streams (r.p, MFMediaType_Audio).size (); return c; // (one that skipped a few now and then isn't 59)
 }
 class Pictures // of a video, one after the other
 {
@@ -172,7 +172,7 @@ bool make (const Make& m, std::atomic<float>& part, std::atomic<bool>& stop, std
 	const Box shape = cutOf (f0.c.w, f0.c.h, m.cut, m.centre); double most = m.most;
 	for (int tries = 0; tries < 4 && !stop; tries++)
 	{
-		const Plan p = planFor (shape.w, shape.h, f0.c.fps, seconds, most, bits); auto f = film (m.to, p); if (!f) { problem = L"Windows couldn't make the video. Some versions need the Media Feature Pack."; return false; }
+		Plan p = planFor (shape.w, shape.h, f0.c.fps, seconds, most, bits); auto f = film (m.to, p); if (!f && p.fps > 120) { p.fps = 120; f = film (m.to, p); } if (!f) { problem = L"Windows couldn't make the video. Some versions need the Media Feature Pack."; return false; }
 		int64_t frame = 0; const int64_t all = std::max<int64_t> (1, (int64_t)std::ceil (seconds * p.fps - 0.01)); std::vector<uint8_t> yuv; std::vector<int16_t> d, one; std::vector<int> sum; bool ok = true; double before = 0;
 		for (const auto& i : in)
 		{

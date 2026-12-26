@@ -3,6 +3,11 @@
 
 namespace nabbed
 {
+double Steady::next (double shown, int rate)
+{
+	if (rate <= 0) { hz = 0; return shown; } if (rate != hz) { hz = rate; step = 1.0 / rate; off = 0.25; at = 0; } if (!at || shown < at - step || shown - at > 1) { at = shown; return shown; }
+	const double k = std::max (1.0, std::round ((shown - at) / step)), e = shown - at - k * step; off += (std::min (0.5, std::abs (e) / step) - off) * 0.02; at += k * step + e * 0.1; step = std::clamp (step + e / k * 0.002, 0.98 / rate, 1.02 / rate); return off < 0.16 ? at : shown;
+}
 int bitsFor (int w, int h, int fps, double q) { return (int)std::clamp ((double)w * h * fps * 0.16 * q, 2e6, 1.6e8); }
 
 // ---------- Holding on ----------
@@ -122,7 +127,7 @@ bool Engine::begin () // the encoder, and everything that goes with it
 }
 void Engine::line (bool seen, bool playing)
 {
-	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[600]; swprintf (s, 600, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms (and showing it %.0f), encoder at most %.0f ms behind. New pictures: %.1f a second of the %.1f there were (%ls%ls), at most %.0f ms without one (the screen showed %lld by then)%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore - spared), (long long)std::exchange (spared, 0), slowest * 1000, std::exchange (preview, 0.0) * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.how, stage.follows () ? L", followed" : L"", q.still * 1000, (long long)q.meanwhile, playing ? L", in a game" : L"", seen ? L", window open" : L"");
+	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[600]; swprintf (s, 600, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms (and showing it %.0f), encoder at most %.0f ms behind. New pictures: %.1f a second of the %.1f there were (%ls%ls), at most %.0f ms without one (the screen showed %lld by then)%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore - spared), (long long)std::exchange (spared, 0), slowest * 1000, std::exchange (preview, 0.0) * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.how, stage.follows () ? steady.hz && steady.off < 0.16 ? L", followed, at an even pace" : L", followed" : L"", q.still * 1000, (long long)q.meanwhile, playing ? L", in a game" : L"", seen ? L", window open" : L"");
 	const auto w = pack->times (); out.log (s + (w.empty () ? L"" : L". A picture: " + w) + strain.now ()); missedBefore = m; lateBefore = late; most = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0;
 }
 void Engine::end (bool keepRoll)
@@ -145,10 +150,11 @@ void Engine::turn ()
 {
 	Config c; HWND v; bool rec; Game g; { std::lock_guard l (lock); c = want; v = at; rec = roll != nullptr; g = now_; if (newScene) { stage.set (scene_, fade_); newScene = fade_ = false; } }
 	const double t = nabbed::now (); bool ready; Game fresh; std::vector<Screen> m; { std::lock_guard l (lock); ready = looked; fresh = found; m = foundScreens; } if (!ready) { Sleep (5); return; }
-	const auto same = [] (const std::vector<Screen>& a, const std::vector<Screen>& b) { return a.size () == b.size () && std::equal (a.begin (), a.end (), b.begin (), [] (const Screen& p, const Screen& q) { return p.h == q.h && p.device == q.device && p.box.w == q.box.w && p.box.h == q.box.h; }); }; if (!same (m, mons)) { mons = m; stage.know (std::move (m)); }
+	const auto same = [] (const std::vector<Screen>& a, const std::vector<Screen>& b) { return a.size () == b.size () && std::equal (a.begin (), a.end (), b.begin (), [] (const Screen& p, const Screen& q) { return p.h == q.h && p.device == q.device && p.box.w == q.box.w && p.box.h == q.box.h && p.hz == q.hz; }); }; if (!same (m, mons)) { mons = m; stage.know (std::move (m)); }
 	if (!(fresh == g)) { { std::lock_guard l (lock); now_ = fresh; } const bool was = (bool)g; if (c.whole && was && fresh.h != g.h && rec) stop (); if (c.whole && fresh && fresh.h != g.h && !rec && out.place) record (out.place (fresh.name)); g = fresh; if (out.game) out.game (); }
 	const bool seen = v && IsWindowVisible (v) && !IsIconic (GetAncestor (v, GA_ROOT)) && !covered, hold = c.hold && (!c.onlyGames || g);
 	const bool packing = hold || rec; bool copying; { std::lock_guard l (lock); copying = !copies.empty (); }
+	if (!c.fps) c.fps = std::clamp (stage.rate (g), 24, 240);
 	if (rec) { c.h = have.h; c.fps = have.fps; c.quality = have.quality; std::copy (have.track, have.track + CHANNELS, c.track); } // (a recording stays as it was started)
 	else if (c.h != have.h || c.fps != have.fps || c.quality != have.quality || !std::equal (c.track, c.track + CHANNELS, have.track)) { end (false); skip = 0; }
 	{ std::lock_guard l (lock); if (!hold) held.clear (); have = c; have.hold = hold; } Grab::every = 5000000 / std::max (1, c.fps); if (!packing && pack) end (false); ears->on (packing || seen); { std::lock_guard l (lock); held.keep = std::max (c.seconds, 5.0); st.on = packing; }
@@ -163,11 +169,13 @@ void Engine::turn ()
 		// each one is taken when it comes, with the time it was shown, and played back it moves just as it did.
 		startedAt = 0; const double end = nabbed::now () + 0.02; bool got = stage.peek (); while (!got && !quit && nabbed::now () < end) { nap (0.0015); got = stage.peek (); }
 		const double u = nabbed::now (); const int64_t all = stage.shownYet (); if (all < cameAt || u - paceAt > 2) { paceFrom = all; paceAt = u; cameAt = all; } else if (u - paceAt >= 0.25) { pace = (double)(all - paceFrom) / (u - paceAt); paceFrom = all; paceAt = u; }
-		const double gap = got ? stage.shownAt () - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.02 || stage.shownAt () >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for)
+		if (got && stage.shownAt () != cameWhen) { cameWhen = stage.shownAt (); shownThen = steady.next (cameWhen, stage.hz ()); }
+		const double gap = got ? shownThen - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.02 || shownThen >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for)
 		{
-			nextAt = std::max (nextAt + 1.0 / fps, stage.shownAt () - 1.0 / fps); due = std::max (sent + 90, (int64_t)std::llround (stage.shownAt () * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
+			nextAt = std::max (nextAt + 1.0 / fps, shownThen - 1.0 / fps); due = std::max (sent + 90, (int64_t)std::llround (shownThen * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
 		}
 		else if (u - (double)sent / 90000 > 0.1) due = std::max (sent + 4500, (int64_t)((u - 0.15) * 90000)); // (nothing moves: the same again now and then)
+		else if (got) nap (0.0005); // (one that's left out, and the next isn't there yet)
 	}
 	else
 	{

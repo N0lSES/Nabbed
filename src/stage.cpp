@@ -62,7 +62,7 @@ void Stage::compose () { if (plain && tex) { ctx->CopyResource (tex.p, plain.p);
 void Stage::rest () { compose (); live.clear (); }
 void Stage::ask (Live& l, HWND h, HMONITOR m, bool pointer)
 {
-	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (Grab::instead) to->grab = Grab::instead (d.p); else if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
+	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (Grab::instead) to->grab = Grab::instead (d.p); else if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); if (to->grab && !Grab::instead) to->grab->hz = hzOf (m ? m : MonitorFromWindow (to->of, MONITOR_DEFAULTTONEAREST)); to->done = true; }).detach ();
 }
 void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
 {
@@ -93,6 +93,13 @@ Stage::Live* Stage::only ()
 {
 	if (before && now () - fadeFrom < 0.3) return nullptr; const Source* one = nullptr; for (const auto& s : scene.has) if (s.shown) { if (one) return nullptr; one = &s; } if (!one || one->x != 0 || one->y != 0 || one->w != 1 || one->h != 1) return nullptr; const auto i = live.find (one->id); return i != live.end () && i->second.grab && !i->second.grab->over && i->second.saw && i->second.grab->at > 0 ? &i->second : nullptr;
 }
+int Stage::rate (const Game& game)
+{
+	if (const Live* l = only (); l && l->grab->hz) return l->grab->hz; int most = 0; const auto of = [&] (HMONITOR m) { for (const auto& s : mons) if (s.h == m) most = std::max (most, s.hz); };
+	for (const auto& s : scene.has) if (s.shown) { if (s.kind == "game" && game) of (MonitorFromWindow (game.h, MONITOR_DEFAULTTONEAREST)); else if (s.kind == "screen") { HMONITOR on = nullptr; for (const auto& m : mons) if (!on || utf8 (m.device) == s.target) on = m.h; of (on); } else if (s.kind == "window") if (const auto i = live.find (s.id); i != live.end () && i->second.of) of (MonitorFromWindow (i->second.of, MONITOR_DEFAULTTONEAREST)); }
+	return most ? most : mons.empty () ? 60 : mons[0].hz;
+}
+int Stage::hz () { const Live* l = only (); return l ? l->grab->hz : 0; }
 bool Stage::follows () { return only () != nullptr; }
 bool Stage::peek () { Live* l = only (); if (!l) return false; if (l->grab->look ()) l->peeked = true; shown_ = l->grab->at; came_ = l->grab->came; return l->peeked; }
 void Stage::draw (const Game& game, bool pointer)
