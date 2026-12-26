@@ -2,30 +2,28 @@
 
 ## 0.1.8
 
-What's recorded moves like the game did, and it keeps up with games that take everything the graphics card has.
+Recordings are a lot smoother, above all next to heavy games.
 
-- Every frame a game or a screen shows is recorded when it comes, with the exact time it was shown. Before, Nabbed took a picture 60 times a second by its own clock, which skipped some frames and doubled others. From a screen that's faster than what's recorded, it takes as many a second as you asked for.
-- Smoothness has a new choice, As the screen. It records every picture your screen shows, up to 240 a second, and is the smoothest there is. Settings says so when what you've picked doesn't go into your screen evenly.
-- Times are evened out to the pace of the screen, as Windows gives them a millisecond or so off.
-- Recording fewer pictures than the screen shows no longer keeps a processor core busy.
-- A game that takes the whole graphics card while it loads no longer makes the encoder start over, which lost more than the wait did and split a recording in two.
-- A game that shows only a little more than what's recorded, 62 a second at 60 say, is recorded whole. Before, one was left out now and then, which looked like a stutter.
-- Moving the mouse no longer adds extra pictures to a recording.
-- The picture in Nabbed's own window is drawn on the side, and never holds up the recording.
-- Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does, as OBS does.
-- A screen, and a game that fills one, is read straight off the screen, as OBS does. Before, Windows was asked to put a picture together for it, and next to a heavy game that came late.
-- When the card has more to do than it can, only new pictures are sent to be recorded, so copies of the same one don't take up the room. They count as missed.
-- The replay stays when the encoder has to start again. Before, it was emptied.
-- However few pictures get through, there's still one a second that a clip can start from.
-- What's recorded is most often one game or one screen, and that goes straight to the encoder now, with less work for the card.
-- The log says how long each step takes, and how full and how busy the graphics card is.
-- If Nabbed's window goes blank, which can happen after a game has kept the graphics card to itself, it notices and draws itself again.
-- Opening a newer Nabbed closes the older one that started with Windows, and takes its place. Before, the old one simply stayed.
-- It always records the newest picture. A game faster than 60 fps could fill up the queue, and Nabbed got pictures that were already old.
-- Drawing no longer waits for anything slow: looking for games, starting to capture a window, packing the sound, or saving a clip.
-- The picture in Nabbed's window isn't drawn while a game covers it.
+**Smoother**
+
+- Every frame is recorded when it's shown, with the time it was shown. Before, Nabbed took pictures by its own clock, which skipped some frames and doubled others.
+- **As the screen**, a new choice under Smoothness, records every frame your screen shows, up to 240 a second. Settings tells you when the number you've picked doesn't divide evenly into your screen's.
+- A game that runs a little faster than the recording, 62 fps at 60 say, no longer loses a frame now and then.
+- Moving the mouse no longer adds extra frames.
+
+**Next to heavy games**
+
+- Your screen, and games that fill it, are captured in a quicker way, the one OBS uses for screens.
+- Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does.
+- A game that takes the whole graphics card while it loads can still freeze the recording for a moment, but no longer splits it in two or empties the replay.
+- The picture in Nabbed's own window never holds up the recording, and isn't drawn while a game covers it.
+- Less work for the graphics card and the processor.
+
+**And**
+
+- If the window goes blank, it notices and draws itself again.
+- Opening a newer Nabbed closes the older one that's still running. Before, you got the old one back.
 - The log lists the stutters in a recording: when, how long, and what held it up.
-- The log says how many new pictures a second the game really gave, so stutter can be traced.
 
 ## 0.1.1
 

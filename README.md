@@ -48,6 +48,8 @@ Each clip has everything mixed together first, which is what players and Discord
 ## Good to know
 
 - **Frames missed while you play?** The bottom line in the window counts them. A game that takes all of the graphics card leaves too little for recording: limit its frame rate a little, or pick 720p or 30 fps in Settings.
+- **For the heaviest games,** run Nabbed as administrator and turn off **Hardware-accelerated GPU scheduling** in Windows' graphics settings, then restart. Nabbed then gets its turn on the graphics card before the game does.
+- **Which smoothness?** 60 for games that run at about 60 fps. **As the screen** for games that run faster and keep up with your screen.
 - It asks Windows what a game looks like and never touches the game. A few older ones in exclusive full screen can't be seen that way: set those to borderless.
 - If a game runs as administrator, Windows hides the shortcuts from Nabbed unless it does too.
 - Hearing programs apart needs Windows 10 version 2004 or newer. Before that, everything the PC plays is on one track.
