@@ -57,16 +57,16 @@ std::wstring Pack::tried;
 std::unique_ptr<Pack> Pack::with (ID3D11Device* dev, Want w, IMFTransform* t) { if (!startMedia ()) return nullptr; std::unique_ptr<Pack> p (new Pack); p->want = w; return p->start (dev, t) ? std::move (p) : nullptr; }
 bool Pack::careful = true; // (tried the other way on a real card: with a heavy game beside it, it hardly got anything done)
 void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; wchar_t t[160]; swprintf (t, 160, L"%ls (%08lX) after %lld", what, (unsigned long)hr, (long long)made); why = t; bad = true; }
-std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
+std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip, const std::string& way)
 {
-	tried.clear (); if (!startMedia () || !dev) return nullptr;
+	tried.clear (); if (!startMedia () || !dev) return nullptr; bool nvidia = false;
 	if (Com<IDXGIDevice> g; SUCCEEDED (dev->QueryInterface (__uuidof (IDXGIDevice), g.out ()))) // NVIDIA's is asked directly first
 	{
-		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && d.VendorId == 0x10DE) { std::wstring no; if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no)) return p; else tried += L"NVIDIA directly: " + no + L"; "; }
+		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && d.VendorId == 0x10DE) { nvidia = true; std::wstring no; if (way != "windows") { if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no, way)) return p; else tried += L"NVIDIA directly, by " + wide (way) + L": " + no + L"; "; } }
 	}
 	for (const bool card : {true, false}) for (const auto& a : encoders (dev, card))
 	{
-		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
+		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; p->nvidia = nvidia; p->way = "windows"; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
 		wchar_t c[12]; swprintf (c, 12, L"%08lX", (unsigned long)hr); tried += std::wstring (n) + L" wouldn't start " + (p->why.empty () ? std::wstring (c) : p->why) + L"; ";
 	}
 	return nullptr;
@@ -80,14 +80,13 @@ bool Pack::changer () // the card turns the pictures into what the encoder eats,
 }
 bool Pack::change (ID3D11Texture2D* p, ID3D11VideoProcessorOutputView* to)
 {
-	if (!to && Nv::start) return true; // (the tests' own card, where Windows has none to change pictures with)
+	if (from.size () > 16) from.clear ();
 	auto& v = from[p]; if (!v) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC d {}; d.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (FAILED (vd->CreateVideoProcessorInputView (p, ve.p, &d, v.put ()))) return false; }
 	D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, to, 0, 1, &q))) return false; ctx->Flush (); return true; // (off to the card now, not when there's enough of it to be worth the trip)
 }
-std::unique_ptr<Pack> Pack::direct (ID3D11Device* d, Want w, std::wstring& no)
+std::unique_ptr<Pack> Pack::direct (ID3D11Device* d, Want w, std::wstring& no, const std::string& way)
 {
-	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = true; p->name = L"NVIDIA H.264, directly"; d->AddRef (); p->dev.p = d; d->GetImmediateContext (p->ctx.put ()); if (!p->changer () && !Nv::start) { no = L"the card can't change its pictures"; return nullptr; } p->nv = Nv::make (d, w.w, w.h, w.fps, w.bits, no); if (!p->nv) return nullptr;
-	if (p->vp) for (auto* t : p->nv->pictures ()) { D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (p->vd->CreateVideoProcessorOutputView (t, p->ve.p, &o, p->onto[t].put ()))) { no = L"its pictures can't be drawn on"; return nullptr; } } return p;
+	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = p->nvidia = true; p->way = way; p->name = L"NVIDIA H.264, directly, by " + wide (way); d->AddRef (); p->dev.p = d; p->nv = Nv::make (way, d, w.w, w.h, w.fps, w.bits, no); return p->nv ? std::move (p) : nullptr;
 }
 bool Pack::start (ID3D11Device* d, IMFTransform* x)
 {
@@ -131,7 +130,7 @@ bool Pack::give (ID3D11Texture2D* p, int64_t n)
 {
 	if (nv)
 	{
-		if (bad || nv->broken ()) return false; auto* const t = nv->room (); if (!t) return false; if (!change (p, onto[t].p)) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; } nv->give (n, wantKey.exchange (false)); given++; return true;
+		if (bad || nv->broken ()) return false; const bool key = wantKey.exchange (false); if (!nv->give (p, n, key)) { if (key) wantKey = true; return false; } given++; return true;
 	}
 	if (!events) pump (); { std::lock_guard l (lock); if (bad || waiting.size () >= (events ? 16u : 8u)) return false; } auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
 	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); { std::lock_guard l (lock); waiting.push_back ({std::move (s), n}); } given++; if (!events) pump (); return true;

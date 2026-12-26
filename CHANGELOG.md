@@ -1,9 +1,12 @@
 # Changelog
 
-## 0.1.2
+## 0.1.3
 
-Smoother in games, and sure to be the one that's running.
+For games that take everything the graphics card has.
 
+- Nabbed finds out what records best on your computer. When frames go missing in a game, it tries six ways of getting the picture through the card, for about a minute and a half, and keeps the best one. One of them works beside the game instead of waiting in line with it, and one is how OBS does it.
+- What's recorded is most often one game or one screen, and that goes straight to the encoder now, with less work for the card.
+- The log says how long each step takes.
 - Opening a newer Nabbed closes the older one that started with Windows, and takes its place. Before, the old one simply stayed.
 - It always records the newest picture. A game faster than 60 fps could fill up the queue, and Nabbed got pictures that were already old.
 - Drawing no longer waits for anything slow: looking for games, starting to capture a window, packing the sound, or saving a clip.

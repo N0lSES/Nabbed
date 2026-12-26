@@ -117,11 +117,24 @@ namespace nvlike
 	static NVENCSTATUS NVENCAPI make (NV_ENCODE_API_FUNCTION_LIST* f) { f->nvEncOpenEncodeSessionEx = openIt; f->nvEncGetEncodePresetConfigEx = preset; f->nvEncInitializeEncoder = init; f->nvEncRegisterResource = reg; f->nvEncUnregisterResource = unreg; f->nvEncMapInputResource = map; f->nvEncUnmapInputResource = unmap; f->nvEncCreateBitstreamBuffer = makeBits; f->nvEncDestroyBitstreamBuffer = dropBits; f->nvEncEncodePicture = encode; f->nvEncLockBitstream = lock; f->nvEncUnlockBitstream = unlock; f->nvEncDestroyEncoder = end; return NV_ENC_SUCCESS; }
 	static bool tidy () { const bool ok = !open && !pics && !bitses && !held && !rude; if (!ok) printf ("left behind: %d open, %d pictures, %d for what comes out, %d held, rude %d times\n", open, pics, bitses, held, rude); return ok; }
 }
+static void ways () // each way through the card: are the colours right, and does it go on?
+{
+	Stage s; if (!s.start (640, 360)) return; const auto p = painted (s, 3); Image want (640, 360); { D3D11_TEXTURE2D_DESC d; p->GetDesc (&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; Com<ID3D11Texture2D> r; s.dev->CreateTexture2D (&d, nullptr, r.put ()); s.ctx->CopyResource (r.p, p.p); D3D11_MAPPED_SUBRESOURCE m {}; s.ctx->Map (r.p, 0, D3D11_MAP_READ, 0, &m); for (int y = 0; y < 360; y++) memcpy (&want.px[(size_t)y * 640], (const char*)m.pData + (size_t)y * m.RowPitch, 2560); s.ctx->Unmap (r.p, 0); }
+	std::vector<uint8_t> right (640 * 360 * 3 / 2); toNv12 (want.px.data (), 640, 640, 360, right.data ()); int could = 0;
+	for (const char* way : Change::WAYS)
+	{
+		std::wstring why; const auto c = Change::make (way, s.dev.p, 640, 360, 4, why); if (!c) { printf ("by %s: not here (%s)\n", way, utf8 (why).c_str ()); continue; } bool ok = true; for (int round = 0; round < 3; round++) for (int k = 0; k < 4; k++) ok = c->go (p.p, k) && c->wait (k) && ok; Com<ID3D11DeviceContext> x; c->dev->GetImmediateContext (x.put ()); D3D11_TEXTURE2D_DESC d; c->to[2]->GetDesc (&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0; Com<ID3D11Texture2D> r; D3D11_MAPPED_SUBRESOURCE m {}; int worst = 0; int64_t off = 0;
+		if (FAILED (c->dev->CreateTexture2D (&d, nullptr, r.put ()))) { printf ("by %s: it can't be read back\n", way); continue; } x->CopyResource (r.p, c->to[2].p); if (FAILED (x->Map (r.p, 0, D3D11_MAP_READ, 0, &m))) { printf ("by %s: it can't be read back\n", way); continue; }
+		if (c->rgb) { for (int y = 0; y < 360; y++) ok = ok && !memcmp (&want.px[(size_t)y * 640], (const char*)m.pData + (size_t)y * m.RowPitch, 2560); } else for (int y = 0; y < 540; y++) for (int q = 0; q < 640; q++) { const int a = std::abs ((int)((const uint8_t*)m.pData)[(size_t)y * m.RowPitch + (size_t)q] - right[(size_t)y * 640 + (size_t)q]); worst = std::max (worst, a); off += a > 3; }
+		x->Unmap (r.p, 0); printf ("by %s: worst %d, %lld points of 345600 off\n", way, worst, (long long)off); IS (ok && off < 2500); could++;
+	}
+	IS (could >= 2);
+}
 static void direct ()
 {
 	using namespace nvlike; Stage s; if (!s.start (640, 360)) return; Nv::start = (void*)&nvlike::make; std::wstring no; const Pack::Want w {640, 360, 60, 4000000};
 	{
-		auto e = Pack::direct (s.dev.p, w, no); if (!e) { printf ("NVIDIA's way can't be tried here: %s\n", utf8 (no).c_str ()); IS (no.find (L"change") != no.npos || no.find (L"room") != no.npos || no.find (L"drawn on") != no.npos); IS (tidy ()); Nv::start = nullptr; return; }
+		auto e = Pack::direct (s.dev.p, w, no); if (!e) { printf ("NVIDIA's way can't be tried here: %s\n", utf8 (no).c_str ()); IS (false); Nv::start = nullptr; return; }
 		IS (got.frameIntervalP == 1 && !got.rcParams.enableAQ && got.gopLength == 60 && got.rcParams.averageBitRate == 4000000 && gotInit.encodeWidth == 640 && gotInit.frameRateNum == 60);
 		std::vector<Com<ID3D11Texture2D>> two; for (int i = 0; i < 2; i++) two.push_back (painted (s, i)); std::vector<Packet> v; int lost = 0; double behind = 0, longest = 0; const double from = now ();
 		for (int i = 0; i < 300; i++) { while (now () < from + i / 60.0) Sleep (0); if (i == 90) e->key (); const double t = now (); lost += !e->give (two[(size_t)i % 2].p, i); longest = std::max (longest, now () - t); behind = std::max (behind, e->behind ()); for (auto& x : e->take ()) v.push_back (x); } Sleep (500); for (auto& x : e->take ()) v.push_back (x);
@@ -182,5 +195,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { direct (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

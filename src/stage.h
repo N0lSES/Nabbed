@@ -25,7 +25,8 @@ public:
 	bool size (int w, int h);
 	void set (const Scene& s, bool fade); // fade: from what's there now
 	void draw (const Game&, bool pointer); // onto the picture
-	ID3D11Texture2D* picture () const { return tex.p; }
+	ID3D11Texture2D* picture () const { return plain ? plain.p : tex.p; }
+	void compose (); // whole, if what's in picture was only one thing and wasn't drawn onto it
 	Image copy (int w); // as it is now. w: how wide
 	std::map<std::string, Area> places; // where each one was drawn
 	bool lost () const { return !dev || FAILED (dev->GetDeviceRemovedReason ()); }
@@ -37,7 +38,7 @@ public:
 	 Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<ID2D1DeviceContext> d2;
 	Com<ID2D1Bitmap1> whole; // the picture, for the preview to draw
 private:
-	struct Live; struct Making { std::atomic<bool> done {false}; std::unique_ptr<Grab> grab; HWND of = nullptr; }; void ask (Live&, HWND, HMONITOR, bool pointer); // (somewhere else: Windows can take half a second over it)
+	Com<ID3D11Texture2D> plain; struct Live; struct Making { std::atomic<bool> done {false}; std::unique_ptr<Grab> grab; HWND of = nullptr; }; void ask (Live&, HWND, HMONITOR, bool pointer); // (somewhere else: Windows can take half a second over it)
 	struct Live { std::shared_ptr<Making> making; bool saw = false; int64_t counted = 0; std::string kind, target; std::unique_ptr<Grab> grab; HWND of = nullptr; HMONITOR mon = nullptr; std::unique_ptr<Camera> cam; Image still; Com<ID2D1Bitmap1> bmp; ID3D11Texture2D* from = nullptr; double shape = 0, tryAt = 0, gotAt = 0; bool used = false; Playing song; };
 	void see (Live&, const Source&, const Game&, bool pointer, double now); Com<ID2D1Bitmap1> wrap (ID3D11Texture2D*, bool target = false); Com<ID2D1Bitmap1> made (const Image&);
 	Seen seen_; bool fresh_ = false; double freshAt = 0; std::vector<Screen> mons; double monsAt = -9; Scene scene; Com<ID3D11Texture2D> beforeTex; Com<ID2D1Bitmap1> before; double fadeFrom = -9; std::map<std::string, Live> live; Com<ID3D11Texture2D> tex;

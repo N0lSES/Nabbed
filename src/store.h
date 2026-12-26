@@ -16,7 +16,7 @@ struct Settings
 	Keys keys[ACTIONS] = {{VK_F9, MOD_ALT}, {}, {VK_F10, MOD_ALT}, {VK_F11, MOD_ALT}, {}, {}, {'N', MOD_ALT}, {}};
 	int seconds = 30, height = 1080, fps = 60, quality = 1, room = 50, fit = 10, scene = 0; // height: 0 for as big as the screen. room: GB
 	bool longer () const { return (twice && seconds < 120) || keys[SAVE2].vk; } // the last 2 minutes may be asked for
-	bool twice = true, hold = true, onlyGames = false, whole = false, startup = true, pointer = true, leaveMusic = false, tell = true, sound = true, welcomed = false; bool track[CHANNELS] {true, true, true, true}; float loud[CHANNELS] {1, 1, 1, 1}; bool mute[CHANNELS] {}; std::wstring folder, mic;
+	bool twice = true, hold = true, onlyGames = false, whole = false, startup = true, pointer = true, leaveMusic = false, tell = true, sound = true, welcomed = false; bool track[CHANNELS] {true, true, true, true}; float loud[CHANNELS] {1, 1, 1, 1}; bool mute[CHANNELS] {}; std::wstring folder, mic; std::string way; // way: Config::way
 	std::vector<Scene> scenes; std::vector<std::wstring> games;
 	json toJson () const; void fromJson (const json&); Config config () const; static std::vector<Scene> firstScenes ();
 };

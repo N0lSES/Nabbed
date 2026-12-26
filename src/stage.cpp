@@ -43,14 +43,15 @@ Com<ID2D1Bitmap1> Stage::made (const Image& i)
 }
 bool Stage::size (int a, int b)
 {
-	d2->SetTarget (nullptr); whole = {}; tex = {}; before = {}; beforeTex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+	plain = {}; 	d2->SetTarget (nullptr); whole = {}; tex = {}; before = {}; beforeTex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
 	return SUCCEEDED (dev->CreateTexture2D (&d, nullptr, tex.put ())) && (tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM), whole = wrap (tex.p, true));
 }
 void Stage::set (const Scene& s, bool fade)
 {
-	scene = s; if (!fade || !tex) return; if (!beforeTex) { D3D11_TEXTURE2D_DESC d {}; tex->GetDesc (&d); if (FAILED (dev->CreateTexture2D (&d, nullptr, beforeTex.put ()))) return; before = wrap (beforeTex.p); } if (before) { ctx->CopyResource (beforeTex.p, tex.p); fadeFrom = now (); }
+	compose (); scene = s; if (!fade || !tex) return; if (!beforeTex) { D3D11_TEXTURE2D_DESC d {}; tex->GetDesc (&d); if (FAILED (dev->CreateTexture2D (&d, nullptr, beforeTex.put ()))) return; before = wrap (beforeTex.p); } if (before) { ctx->CopyResource (beforeTex.p, tex.p); fadeFrom = now (); }
 }
-void Stage::rest () { live.clear (); }
+void Stage::compose () { if (plain && tex) { ctx->CopyResource (tex.p, plain.p); plain = {}; } }
+void Stage::rest () { compose (); live.clear (); }
 void Stage::ask (Live& l, HWND h, HMONITOR m, bool pointer)
 {
 	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); if (to->of || m) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
@@ -84,7 +85,12 @@ void Stage::draw (const Game& game, bool pointer)
 	static Song& song = *new Song; const double t = now (); fresh_ = false; for (auto& [id, l] : live) l.used = false;
 	for (const auto& s : scene.has) if (s.shown) { auto& l = live[s.id]; if (l.kind != s.kind || l.target != s.target) { l = {}; l.kind = s.kind; l.target = s.target; } see (l, s, game, pointer, t); } std::erase_if (live, [] (const auto& x) { return !x.second.used; });
 	if (fresh_) seen_.fresh++; if (freshAt > 0) seen_.still = std::max (seen_.still, t - freshAt); if (fresh_ || !freshAt) freshAt = t;
-	places.clear (); empty = true; d2->SetTarget (whole.p); d2->BeginDraw (); const D2D1_COLOR_F black {0, 0, 0, 1}; d2->Clear (&black); const Canvas c (d2.p); const double shape = (double)w / h;
+	places.clear (); empty = true; plain = {};
+	if (!before || now () - fadeFrom >= 0.3) // one thing, as big as the picture: it is the picture. The card's asked for one less thing, and in a game it's always this
+	{
+		const Source* one = nullptr; int n = 0; for (const auto& s : scene.has) if (s.shown) { one = &s; n++; } if (n == 1 && one->x == 0 && one->y == 0 && one->w == 1 && one->h == 1 && !one->left && !one->top && !one->right && !one->bottom) if (const Live& l = live[one->id]; l.bmp && l.grab && l.grab->tex && l.grab->tex.p == l.from && l.grab->w == w && l.grab->h == h) { plain = l.grab->tex; places[one->id] = {0, 0, 1, 1}; empty = false; return; }
+	}
+	d2->SetTarget (whole.p); d2->BeginDraw (); const D2D1_COLOR_F black {0, 0, 0, 1}; d2->Clear (&black); const Canvas c (d2.p); const double shape = (double)w / h;
 	for (auto i = scene.has.rbegin (); i != scene.has.rend (); ++i)
 	{
 		const Source& s = *i; if (!s.shown) continue; Live& l = live[s.id]; const Area box {s.x, s.y, s.w, s.h}; const auto px = [&] (const Area& a) { return D2D1_RECT_F {(float)(a.x * w), (float)(a.y * h), (float)((a.x + a.w) * w), (float)((a.y + a.h) * h)}; };
@@ -105,7 +111,7 @@ void Stage::draw (const Game& game, bool pointer)
 }
 Image Stage::copy (int to)
 {
-	to = std::clamp (to, 2, w); const int th = std::max (2, (int)((int64_t)h * to / w)); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)to; d.Height = (UINT)th; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; Com<ID3D11Texture2D> a, b; if (FAILED (dev->CreateTexture2D (&d, nullptr, a.put ()))) return {};
+	compose (); to = std::clamp (to, 2, w); const int th = std::max (2, (int)((int64_t)h * to / w)); D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)to; d.Height = (UINT)th; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE; Com<ID3D11Texture2D> a, b; if (FAILED (dev->CreateTexture2D (&d, nullptr, a.put ()))) return {};
 	{ const auto k = wrap (a.p, true); if (!k) return {}; d2->SetTarget (k.p); d2->BeginDraw (); const D2D1_RECT_F r {0, 0, (float)to, (float)th}; d2->DrawBitmap (whole.p, &r, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr); const HRESULT hr = d2->EndDraw (); d2->SetTarget (nullptr); if (FAILED (hr)) return {}; }
 	d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; if (FAILED (dev->CreateTexture2D (&d, nullptr, b.put ()))) return {}; ctx->CopyResource (b.p, a.p); D3D11_MAPPED_SUBRESOURCE m {}; if (FAILED (ctx->Map (b.p, 0, D3D11_MAP_READ, 0, &m))) return {};
 	Image i (to, th); for (int y = 0; y < th; y++) { const auto* p = (const uint32_t*)((const char*)m.pData + (size_t)y * m.RowPitch); for (int x = 0; x < to; x++) i.at (x, y) = p[x] | 0xFF000000u; } ctx->Unmap (b.p, 0); return i;

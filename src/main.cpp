@@ -11,7 +11,7 @@
 #include <array>
 
 using namespace nabbed;
-enum : UINT { TRAY = WM_APP + 11, REAP, KEPT, OPEN, MADE, SPLIT, GAMED };
+enum : UINT { TRAY = WM_APP + 11, REAP, KEPT, OPEN, MADE, SPLIT, GAMED, LEARNED };
 enum : UINT_PTR { BIN = 1, BEAT, TEMP, PART, TWICE };
 static constexpr double MOST = 10; // MB a friend can get
 static constexpr int64_t HALF_HOUR = 1800;
@@ -30,7 +30,7 @@ public:
 	{
 		WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbitNabbed"; RegisterClassExW (&c); hwnd = CreateWindowExW (0, c.lpszClassName, L"Nabbed", 0, 0, 0, 0, 0, nullptr, nullptr, me, this); /* never shown */ if (!store.set.welcomed && !testing) store.set.hold = false; // (not before it's been asked about)
 		c.lpfnWndProc = viewProc; c.lpszClassName = L"NabbedView"; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.hbrBackground = (HBRUSH)GetStockObject (BLACK_BRUSH); RegisterClassExW (&c);
-		engine = std::make_unique<Engine> (Engine::Out {[this] (Kept k) { auto* p = new Kept (std::move (k)); if (!PostMessageW (hwnd, KEPT, 0, (LPARAM)p)) delete p; }, [this] (const std::wstring& g) { return wholePlace (g); }, nullptr, [this] { PostMessageW (hwnd, GAMED, 0, 0); }, [this] (const std::wstring& t) { log (t); }}); apply ();
+		engine = std::make_unique<Engine> (Engine::Out {[this] (Kept k) { auto* p = new Kept (std::move (k)); if (!PostMessageW (hwnd, KEPT, 0, (LPARAM)p)) delete p; }, [this] (const std::wstring& g) { return wholePlace (g); }, nullptr, [this] { PostMessageW (hwnd, GAMED, 0, 0); }, [this] (const std::wstring& t) { log (t); }, [this] (std::string way) { auto* p = new std::string (std::move (way)); if (!PostMessageW (hwnd, LEARNED, 0, (LPARAM)p)) delete p; }}); apply ();
 	}
 	~App () { job.reset (); split.reset (); empty (); engine.reset (); }
 	HWND hwnd = nullptr; Store store; std::unique_ptr<Engine> engine; const bool testing;
@@ -253,6 +253,7 @@ private:
 		{
 			case WM_HOTKEY: if (w == SAVE + 1) tap (); else if (w >= 1 && w <= ACTIONS) act ((int)w - 1); else if (menu && w >= 50 && w < 54) { if (w == 50) menu->step (-1); else if (w == 51) menu->step (1); else if (w == 52) menu->enter (); else menu->close (); } return 0;
 			case KEPT: { const std::unique_ptr<Kept> k ((Kept*)l); kept (*k); return 0; } case MADE: made (); return 0; case GAMED: state (); return 0;
+			case LEARNED: { const std::unique_ptr<std::string> w ((std::string*)l); if (w->empty ()) note (L"Your card is busy", L"Trying what records best beside this game. Keep playing for a minute and a half."); else { store.set.way = *w; store.keep (); apply (); note (L"Found what records best", L"Nabbed keeps to it from now on."); } return 0; }
 			case SPLIT: if (split) { if (split->thread.joinable ()) split->thread.join (); if (split->ok && split->id == opened) { json u = json::array (); if (const Clip* c = store.find (opened)) for (size_t i = 1; i < c->sounds.size (); i++) u.push_back ("https://sounds.nabbit/" + escaped (opened) + "/" + std::to_string (i) + ".wav"); web::send ({{"t", "wavs"}, {"id", opened}, {"urls", u}}); } split.reset (); } return 0;
 			case TRAY: if (l == WM_LBUTTONUP) pages (L"main"); else if (l == WM_RBUTTONUP) showMenu (true); return 0; case OPEN: pages (L"main"); return 0;
 			case REAP: std::erase_if (windows_, [this] (const auto& x) { return !x->hwnd && x.get () != menu && x.get () != dot; }); if (told && std::none_of (windows_.begin (), windows_.end (), [this] (const auto& x) { return x.get () == told; })) told = nullptr; return 0;
