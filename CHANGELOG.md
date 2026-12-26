@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+For games that take everything the graphics card has.
+
+- On NVIDIA cards, Nabbed now talks to the card's encoder directly, the way OBS does, and keeps up to 12 pictures on the go. Before, it was one at a time, so a heavy game could make it skip frames. If the card or its driver won't have it, it records the way it did before.
+- It asks for its turn on the card the way OBS does, so a game can't push it to the back of the line.
+- What it needs on the card stays there when a game fills up the card's memory.
+
 ## 0.1.0
 
 The first one.
