@@ -6,7 +6,7 @@ namespace nabbed
 double Steady::next (double shown, int rate)
 {
 	if (rate <= 0) { hz = 0; return shown; } if (rate != hz) { hz = rate; step = 1.0 / rate; off = 0.25; at = 0; } if (!at || shown < at - step || shown - at > 1) { at = shown; return shown; }
-	const double k = std::max (1.0, std::round ((shown - at) / step)), e = shown - at - k * step; off += (std::min (0.5, std::abs (e) / step) - off) * 0.02; at += k * step + e * 0.1; step = std::clamp (step + e / k * 0.002, 0.98 / rate, 1.02 / rate); return off < 0.16 ? at : shown;
+	const double k = std::max (1.0, std::round ((shown - at) / step)), e = shown - at - k * step; off += (std::min (0.5, std::abs (e) / step) - off) * 0.02; at += k * step + e * 0.1; step = std::clamp (step + e / k * 0.002, 0.98 / rate, 1.02 / rate); return off < 0.19 ? at : shown;
 }
 int bitsFor (int w, int h, int fps, double q) { return (int)std::clamp ((double)w * h * fps * 0.16 * q, 2e6, 1.6e8); }
 
@@ -127,7 +127,7 @@ bool Engine::begin () // the encoder, and everything that goes with it
 }
 void Engine::line (bool seen, bool playing)
 {
-	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[600]; swprintf (s, 600, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms (and showing it %.0f), encoder at most %.0f ms behind. New pictures: %.1f a second of the %.1f there were (%ls%ls), at most %.0f ms without one (the screen showed %lld by then)%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore - spared), (long long)std::exchange (spared, 0), slowest * 1000, std::exchange (preview, 0.0) * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.how, stage.follows () ? steady.hz && steady.off < 0.16 ? L", followed, at an even pace" : L", followed" : L"", q.still * 1000, (long long)q.meanwhile, playing ? L", in a game" : L"", seen ? L", window open" : L"");
+	if (!pack || !out.log) return; int64_t m; { std::lock_guard l (lock); m = st.missed; } const auto q = stage.seen (); const double t = std::max (0.001, nabbed::now () - logAt); wchar_t s[600]; swprintf (s, 600, L"%.1f fps, %lld missed (%lld late, %lld the encoder had no room for), %lld the same and not sent, slowest %.0f ms (and showing it %.0f), encoder at most %.0f ms behind. New pictures: %.1f a second of the %.1f there were (%ls%ls), at most %.0f ms without one (the screen showed %lld by then)%ls%ls", packedFrames / t, (long long)(m - missedBefore), (long long)(late - lateBefore), (long long)(m - missedBefore - late + lateBefore - spared), (long long)std::exchange (spared, 0), slowest * 1000, std::exchange (preview, 0.0) * 1000, most * 1000, (double)q.fresh / t, (double)q.came / t, q.how, stage.follows () ? steady.hz && steady.off < 0.19 ? L", followed, at an even pace" : L", followed" : L"", q.still * 1000, (long long)q.meanwhile, playing ? L", in a game" : L"", seen ? L", window open" : L"");
 	const auto w = pack->times (); out.log (s + (w.empty () ? L"" : L". A picture: " + w) + strain.now ()); missedBefore = m; lateBefore = late; most = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0;
 }
 void Engine::end (bool keepRoll)
