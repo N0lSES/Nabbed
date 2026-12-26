@@ -62,7 +62,7 @@ std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip, const std
 	tried.clear (); if (!startMedia () || !dev) return nullptr; bool nvidia = false;
 	if (Com<IDXGIDevice> g; SUCCEEDED (dev->QueryInterface (__uuidof (IDXGIDevice), g.out ()))) // NVIDIA's is asked directly first
 	{
-		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && d.VendorId == 0x10DE) { nvidia = true; std::wstring no; if (way != "windows") { if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no, way)) return p; else tried += L"NVIDIA directly, by " + wide (way) + L": " + no + L"; "; } }
+		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && (d.VendorId == 0x10DE || Nv::start)) { nvidia = true; std::wstring no; if (way != "windows") { if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no, way)) return p; else tried += L"NVIDIA directly, by " + wide (way) + L": " + no + L"; "; } }
 	}
 	for (const bool card : {true, false}) for (const auto& a : encoders (dev, card))
 	{

@@ -108,7 +108,7 @@ void Engine::watch () // the screens and the games. It means asking about every 
 	{
 		HWND v; Game g; std::vector<std::wstring> also; { std::lock_guard l (lock); v = at; g = found; also = want.games; }
 		{ const HWND f = GetForegroundWindow (); RECT a {}, b {}, x {}; covered = v && f && f != GetAncestor (v, GA_ROOT) && !IsIconic (f) && !(GetWindowLongPtrW (f, GWL_EXSTYLE) & WS_EX_TRANSPARENT) && GetWindowRect (v, &a) && GetWindowRect (f, &b) && UnionRect (&x, &a, &b) && EqualRect (&x, &b); } // (something's in front of the whole of the picture: no use drawing it there)
-		if (i % 5 == 0) { auto s = screens (); Game n = findGame (g, also); std::lock_guard l (lock); found = std::move (n); foundScreens = std::move (s); looked = true; } Sleep (100);
+		if (i % 5 == 0) { auto s = screens (); Game n = pretend ? Game {GetDesktopWindow (), 1, L"x", L"x"} : findGame (g, also); std::lock_guard l (lock); found = std::move (n); foundScreens = std::move (s); looked = true; } Sleep (100);
 	}
 }
 bool Engine::begin () // the encoder, and everything that goes with it
@@ -128,11 +128,11 @@ void Engine::trying (bool playing)
 	const double t = nabbed::now (); int64_t m, all; { std::lock_guard l (lock); m = st.missed; all = st.all; }
 	if (at_ < 0)
 	{
-		if (!playing || !pack->nvidia) { checkAt = t; checkMissed = m; checkAll = all; return; } if (t - checkAt < 4) return; const double lost = (double)(m - checkMissed) / (double)std::max<int64_t> (1, all - checkAll); checkAt = t; checkMissed = m; checkAll = all;
+		if (!playing || !pack->nvidia) { checkAt = t; checkMissed = m; checkAll = all; return; } if (t - checkAt < 4 * pace) return; const double lost = (double)(m - checkMissed) / (double)std::max<int64_t> (1, all - checkAll); checkAt = t; checkMissed = m; checkAll = all;
 		if (!tried && lost > (have.way.empty () ? 0.05 : 0.15)) trouble = true; return;
 	}
 	const char* const now_on = WAYS[at_ % N]; const bool does = pack->way == now_on; if (!playing) { since = t; based = false; return; } // (back at the desktop: this one starts over)
-	if (does && !based) { if (t - since < 1.5) return; based = true; base = m; baseAll = all; return; } if (does && t - since < 6) return;
+	if (does && !based) { if (t - since < 1.5 * pace) return; based = true; base = m; baseAll = all; return; } if (does && t - since < 6 * pace) return;
 	const double got = does ? 1 - (double)(m - base) / (double)std::max<int64_t> (1, all - baseAll) : 0; sum[at_ % N] += got / ROUNDS; if (out.log) { wchar_t w[80]; swprintf (w, 80, L"tried %ls: %.0f in a hundred got through", wide (now_on).c_str (), got * 100); out.log (w); } line (false, true);
 	if (++at_ < N * ROUNDS) using_ = WAYS[at_ % N]; else { at_ = -1; double best = 0; for (const double x : sum) best = std::max (best, x); for (int i = 0; i < N; i++) if (sum[i] >= best - 0.02) { using_ = WAYS[i]; break; } if (out.log) out.log (L"keeping " + wide (using_)); if (out.learned) out.learned (using_); } skip = 0; broke = 0; end (false);
 }
@@ -160,7 +160,7 @@ void Engine::turn ()
 	if (!(fresh == g)) { { std::lock_guard l (lock); now_ = fresh; } const bool was = (bool)g; if (c.whole && was && fresh.h != g.h && rec) stop (); if (c.whole && fresh && fresh.h != g.h && !rec && out.place) record (out.place (fresh.name)); g = fresh; if (out.game) out.game (); }
 	const bool seen = v && IsWindowVisible (v) && !IsIconic (GetAncestor (v, GA_ROOT)) && !covered, hold = c.hold && (!c.onlyGames || g);
 	if (at_ >= 0 && (rec || !g)) { at_ = -1; tried = false; using_ = c.way.empty () ? WAYS[0] : c.way; end (false); } // (a recording comes first, and without a game there's nothing to learn)
-	if (at_ < 0 && trouble && !rec && g && GetForegroundWindow () == g.h) { trouble = false; tried = true; at_ = 0; std::fill (sum, sum + N, 0.0); using_ = WAYS[0]; skip = 0; end (false); if (out.learned) out.learned (""); }
+	if (at_ < 0 && trouble && !rec && g && (pretend || GetForegroundWindow () == g.h)) { trouble = false; tried = true; at_ = 0; std::fill (sum, sum + N, 0.0); using_ = WAYS[0]; skip = 0; end (false); if (out.learned) out.learned (""); }
 	if (!pack && at_ < 0 && !tried && !c.way.empty ()) using_ = c.way;
 	const bool packing = hold || rec || at_ >= 0; bool copying; { std::lock_guard l (lock); copying = !copies.empty (); }
 	if (rec) { c.h = have.h; c.fps = have.fps; c.quality = have.quality; std::copy (have.track, have.track + CHANNELS, c.track); } // (a recording stays as it was started)
@@ -180,7 +180,7 @@ void Engine::turn ()
 	}
 	if (pack && pack->broken ()) { if (out.log) out.log (L"stopped: " + pack->name + L", " + pack->why); if (!pack->again && (!pack->worked () || ++broke > 3)) { skip++; broke = 0; } end (true); } // (once more if it did work, and then the next way of doing it)
 	const double took = nabbed::now () - t0; slowest = std::max (slowest, took); packedFrames++;
-	const bool playing = g && GetForegroundWindow () == g.h; if (pack && nabbed::now () - logAt >= 30) line (seen, playing); if (pack) trying (playing);
+	const bool playing = g && (pretend || GetForegroundWindow () == g.h); if (pack && nabbed::now () - logAt >= 30) line (seen, playing); if (pack) trying (playing);
 	{
 		std::vector<Copy> todo; { std::lock_guard l (lock); todo = std::exchange (copies, {}); where = stage.places; st.empty = stage.empty; st.w = stage.w; st.h = stage.h; if (t - fpsAt >= 1) { st.fps = (int)std::lround (frames / (t - fpsAt)); frames = 0; fpsAt = t; } if (roll && roll->file && !*roll->look && nabbed::now () - roll->asked > 1.5) *roll->look = stage.copy (640); for (auto& q : todo) { *q.to = stage.copy (q.w ? q.w : stage.w); SetEvent (q.done); } }
 	}

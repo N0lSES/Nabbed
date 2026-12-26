@@ -52,6 +52,7 @@ public:
 	bool record (const fs::path&); void stop (); bool recording () const { return rolling; } void pause (bool); // what happens while it's paused isn't in the recording
 	void mark (); Image shot (int w = 0); Status status (); Game game (); std::map<std::string, Area> places ();
 	Listener& sound () { return *ears; }
+	static inline double pace = 1; static inline bool pretend = false; // for the tests: how long trying takes, and that there's a game in front
 private:
 	struct Ask { double at, seconds; fs::path to; Image look; std::wstring game; }; struct Roll { std::unique_ptr<Writer> file; fs::path to; double asked = 0, end = 0; struct Gap { int64_t a, b; }; std::shared_ptr<std::vector<Gap>> gaps = std::make_shared<std::vector<Gap>> (); bool back = false; std::shared_ptr<Image> look = std::make_shared<Image> (); std::wstring game; };
 	void run (); void watch (); void turn (); void heard (int64_t, const float* const[], const float*); void packed (const Packet&); void settle (double heardTo); void show (); std::wstring about () const; bool begin (); void end (bool keepRoll); Shape shapeNow () const; std::vector<double> marksIn (double a, double b) const; static constexpr int64_t OPEN = INT64_MAX;
