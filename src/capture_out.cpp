@@ -45,7 +45,7 @@ public:
 		}
 		else if (hr == DXGI_ERROR_WAIT_TIMEOUT) lostAt = t; else { dup = {}; tryAt = t; }
 		owed = arrow () || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
-		const double turn = 1.0 / (hz > 0 ? hz : 60); if (!owed || t - at < turn * 1.6) return false; at += std::floor ((t - at) / turn) * turn; owed = false; return true; // (a mouse says it moved up to 8000 times a second. The screen shows that no oftener than anything else, and with the next picture if there is one)
+		const double when = owed ? turnAfter (at, t, hz) : 0; if (!when) return false; at = when; owed = false; return true; // (a mouse says it moved up to 8000 times a second. The screen shows that no oftener than anything else, and with the next picture if there is one)
 	}
 private:
 	bool arrow () // true: it changed

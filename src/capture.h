@@ -4,6 +4,7 @@
 #include "base.h"
 #include "image.h"
 #include <memory>
+#include <cmath>
 #include <d3d11.h>
 #include <atomic>
 #include <mutex>
@@ -25,6 +26,7 @@ public:
 	static inline std::unique_ptr<Grab> (*instead) (ID3D11Device*) = nullptr; // for the tests: in place of a screen
 	static inline std::atomic<int64_t> every {83333}; // it needn't send them closer together than this, in ten-millionths of a second
 };
+inline double turnAfter (double at, double t, int hz) { const double turn = 1.0 / (hz > 0 ? hz : 60); return t - at < turn * 1.6 ? 0 : at + std::floor ((t - at) / turn) * turn; } // when a screen that last showed something new at at has shown a pointer that moved. 0: it hasn't yet, or there's a new picture about to come that has it
 std::unique_ptr<Grab> outGrab (ID3D11Device*, HMONITOR, HWND game, bool pointer); // off the screen itself (capture_out.cpp). Null where it can't be. game: only for as long as that's in front
 bool fillsScreen (HWND); Image arrowOf (HCURSOR, int& hotX, int& hotY); // what a pointer looks like
 std::unique_ptr<Grab> copyGrab (ID3D11Device*, HWND, HMONITOR); // the slow way, that always works. To be used where it was made
