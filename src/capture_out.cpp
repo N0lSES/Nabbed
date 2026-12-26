@@ -9,7 +9,7 @@
 namespace nabbed
 {
 double now ();
-static Image arrowOf (HCURSOR c, int& hx, int& hy)
+Image arrowOf (HCURSOR c, int& hx, int& hy)
 {
 	ICONINFO i {}; Image p; if (!c || !GetIconInfo (c, &i)) return p; hx = (int)i.xHotspot; hy = (int)i.yHotspot; const auto read = [] (HBITMAP b, BITMAP& m) { std::vector<uint8_t> d; if (b && GetObjectW (b, sizeof m, &m) && m.bmHeight > 0) { d.resize ((size_t)m.bmHeight * (size_t)m.bmWidthBytes); GetBitmapBits (b, (LONG)d.size (), d.data ()); } return d; };
 	BITMAP a {}, b {}; const auto colour = read (i.hbmColor, a), mask = read (i.hbmMask, b); const auto bit = [&] (int x, int y) { return (mask[(size_t)y * (size_t)b.bmWidthBytes + (size_t)x / 8] >> (7 - x % 8) & 1) != 0; };

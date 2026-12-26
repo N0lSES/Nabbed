@@ -173,6 +173,16 @@ static bool packing ()
 	  Make same; same.parts = {{f}}; same.to = dir / L"same.mp4"; IS (make (same, part, stop, why)); IS (readFile (same.to) == readFile (f)); IS (splitSound (f, dir / L"split", stop)); IS (fs::file_size (dir / L"split" / L"2.wav", no) > 500000 && !fs::exists (dir / L"split" / L"0.wav", no)); }
 	return true;
 }
+struct Pretend final : public Grab { bool first = true; bool look () override { return std::exchange (first, false); } }; static ID3D11Device* pretendOn; static HCURSOR pretendWith;
+static void pointer () // each kind of pointer, on top of a plain blue screen
+{
+	Stage s; if (!s.start (640, 360)) return; pretendOn = s.dev.p; for (const auto id : {IDC_ARROW, IDC_IBEAM, IDC_HAND})
+	{
+		pretendWith = LoadCursorW (nullptr, id); Grab::instead = [] () -> std::unique_ptr<Grab> { auto p = std::make_unique<Pretend> (); std::vector<uint32_t> px (640 * 360, 0xFF2040E0); D3D11_TEXTURE2D_DESC d {}; d.Width = p->w = 640; d.Height = p->h = 360; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; const D3D11_SUBRESOURCE_DATA q {px.data (), 2560, 0}; pretendOn->CreateTexture2D (&d, &q, p->tex.put ()); int x = 0, y = 0; p->shape = arrowOf (pretendWith, x, y); p->shapes = 1; p->pointed = (bool)p->shape; p->px = 300; p->py = 200; return p; };
+		Stage z; z.start (640, 360); pretendOn = z.dev.p; z.set ({"p", {{"a", "screen", "", ""}}}, false); for (int i = 0; i < 60; i++) { z.draw ({}, true); Sleep (10); } const Image i = z.copy (640); int changed = 0, outside = 0; if (i) for (int y = 0; y < 360; y++) for (int x = 0; x < 640; x++) if (!near_ (i.at (x, y), 0x2040E0, 3)) { changed++; if (x < 300 || y < 200 || x >= 364 || y >= 264) outside++; } printf ("a pointer: %d points of it seen, %d where they shouldn't be\n", changed, outside); IS (changed > 15 && changed < 1500 && !outside); if (id == IDC_ARROW) writeFile (dir / L"pointer.png", encode (i, Kind::png));
+	}
+	Grab::instead = nullptr;
+}
 static void offTheScreen () // read off it, with the pointer on top
 {
 	Stage s; if (!s.start (640, 360)) return; const auto all = screens (); if (all.empty ()) return; const auto g = outGrab (s.dev.p, all[0].h, nullptr, true); printf ("reading it off the screen: %s\n", g ? "yes" : "no"); if (!g) return; WNDCLASSW c {}; c.lpfnWndProc = DefWindowProcW; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.lpszClassName = L"NabbedShows"; RegisterClassW (&c); const HWND w = CreateWindowExW (WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"NabbedShows", L"", WS_POPUP | WS_VISIBLE, 0, 0, 300, 300, nullptr, nullptr, nullptr, nullptr); SetCursorPos (150, 150);
@@ -205,5 +215,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); offTheScreen (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { ways (); direct (); cardlike (false); cardlike (true); pointer (); offTheScreen (); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }

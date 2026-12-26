@@ -54,7 +54,7 @@ void Stage::compose () { if (plain && tex) { ctx->CopyResource (tex.p, plain.p);
 void Stage::rest () { compose (); live.clear (); }
 void Stage::ask (Live& l, HWND h, HMONITOR m, bool pointer)
 {
-	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
+	l.making = std::make_shared<Making> (); std::thread ([to = l.making, d = dev, h, m, pointer, game = l.kind == "game", name = l.kind == "window" ? l.target : std::string ()] { CoInitializeEx (nullptr, COINIT_MULTITHREADED); to->of = h || m || name.empty () ? h : findWindow (name); to->full = game && h && !m && GetForegroundWindow () == h && fillsScreen (h); if (Grab::instead) to->grab = Grab::instead (); else if (m || to->full) to->grab = outGrab (d.p, m ? m : MonitorFromWindow (h, MONITOR_DEFAULTTONEAREST), m ? nullptr : h, pointer); if (!to->grab && (to->of || m)) to->grab = winGrab (d.p, to->of, m, pointer); to->done = true; }).detach ();
 }
 void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, double t) // is there something new?
 {
