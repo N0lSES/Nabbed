@@ -45,7 +45,7 @@ struct Config
 // times as they really were. A screen without a pace of its own (G-Sync, FreeSync) shows them whenever they come, and then what Windows says is left alone.
 struct Steady
 {
-	double at = 0, step = 0, off = 0.25; int hz = 0; // off: how far from the pace they are, as a part of it. A quarter is what no pace at all gives
+	double at = 0, step = 0, off = 0.25; int hz = 0; bool even = false; // off: how far from the pace they are, as a part of it. A quarter is what no pace at all gives
 	double next (double shown, int rate);
 };
 int bitsFor (int w, int h, int fps, double quality);
@@ -65,7 +65,8 @@ public:
 private:
 	struct Ask { double at, seconds; fs::path to; Image look; std::wstring game; }; struct Roll { std::unique_ptr<Writer> file; fs::path to; double asked = 0, end = 0; struct Gap { int64_t a, b; }; std::shared_ptr<std::vector<Gap>> gaps = std::make_shared<std::vector<Gap>> (); bool back = false; std::shared_ptr<Image> look = std::make_shared<Image> (); std::wstring game; };
 	void run (); void watch (); void turn (); void heard (int64_t, const float* const[], const float*); void packed (const Packet&); void settle (double heardTo); void show (); std::wstring about () const; bool begin (); void end (bool keepRoll); Shape shapeNow () const; std::vector<double> marksIn (double a, double b) const; static constexpr int64_t OPEN = INT64_MAX;
-	void line (bool seen, bool playing); Strain strain; Bytes sps, pps; int64_t cameAt = 0, paceFrom = 0, lostNow = 0; double pace = 0, paceAt = 0, preview = 0, cameWhen = 0, shownThen = 0; Steady steady; // following what's shown: how much of it has been seen to, and how fast it goes
+	void line (bool seen, bool playing); Strain strain; Bytes sps, pps; int64_t cameAt = 0, paceFrom = 0, lostNow = 0; double pace = 0, paceAt = 0, preview = 0, cameWhen = 0, shownThen = 0; Steady steady;
+	struct Hitch { double at, gap; int lost; const wchar_t* why; double took; }; std::vector<Hitch> hitches; std::vector<float> gaps; int hitched = 0; double usual = 0, overslept = 0, worked = 0, wasThen = 0; // stutters since the last line in the log: when in the recording, how long, and what took longest meanwhile // following what's shown: how much of it has been seen to, and how fast it goes
 	int64_t sent = 0, keyAt = 0, spared = 0; int packs = 0; // sps, pps: what's held was packed with. spared: pictures that were the same as the one before, not sent as the card had enough to do
 	Out out; std::mutex voice, lock; std::thread thread, watching; Game found; std::vector<Screen> foundScreens; bool looked = false; std::atomic<bool> covered {false}; // voice: held while sound's being packed, and always taken before lock
 	 std::atomic<bool> quit {false}, rolling {false}; Config want, have; Scene scene_; bool newScene = false, fade_ = false; HWND at = nullptr; std::string chosen; Status st; Game now_; std::vector<double> marks; std::map<std::string, Area> where;

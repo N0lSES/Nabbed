@@ -31,20 +31,20 @@ public:
 	bool look () override
 	{
 		if (win && GetForegroundWindow () != win) { over = true; return false; } // (what's in front of the game now is none of its business)
-		bool fresh = false; const double t = now ();
+		bool fresh = false; const double t = now (); double then = t; const auto step = [&] (int k) { const double n = now (); slow[k] = std::max (slow[k], n - then); then = n; };
 		if (!dup) { if (t - lostAt > 3) { over = true; return false; } if (t < tryAt) return false; tryAt = t + 0.2; if (!open ()) return false; } // (it's taken away when the screen changes, or a game takes it over, and can be had again after)
-		DXGI_OUTDUPL_FRAME_INFO i {}; Com<IDXGIResource> r; const HRESULT hr = dup->AcquireNextFrame (0, &i, r.put ());
+		DXGI_OUTDUPL_FRAME_INFO i {}; Com<IDXGIResource> r; const HRESULT hr = dup->AcquireNextFrame (0, &i, r.put ()); step (ASKING); const bool quick = then - t < 0.004;
 		if (hr == S_OK)
 		{
 			lostAt = t; Com<ID3D11Texture2D> f; if ((i.LastPresentTime.QuadPart || !tex) && r && SUCCEEDED (r.as (f))) // (otherwise only the pointer moved)
 			{
 				D3D11_TEXTURE2D_DESC d {}; f->GetDesc (&d); if (!tex || w != (int)d.Width || h != (int)d.Height) { D3D11_TEXTURE2D_DESC q {}; q.Width = d.Width; q.Height = d.Height; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_B8G8R8A8_UNORM; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; if (d.Format == q.Format && SUCCEEDED (dev->CreateTexture2D (&q, nullptr, tex.put ()))) { tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM); w = (int)d.Width; h = (int)d.Height; } else { tex = {}; over = true; } }
-				if (tex) { ctx->CopyResource (tex.p, f.p); const int64_t n = std::max<UINT> (1, i.AccumulatedFrames); came += n; if (n > 1 && t - askedAt < 0.004) together += n - 1; fresh = true; at_ = i.LastPresentTime.QuadPart ? since (i.LastPresentTime.QuadPart) : t; if (freshAt > 0 && t - freshAt > gap) { gap = t - freshAt; meanwhile = n; } freshAt = t; }
+				if (tex) { ctx->CopyResource (tex.p, f.p); const int64_t n = std::max<UINT> (1, i.AccumulatedFrames); came += n; if (n > 1 && quick && t - askedAt < 0.004) together += n - 1; fresh = true; at_ = i.LastPresentTime.QuadPart ? since (i.LastPresentTime.QuadPart) : t; if (freshAt > 0 && t - freshAt > gap) { gap = t - freshAt; meanwhile = n; } freshAt = t; }
 			}
-			f = {}; r = {}; dup->ReleaseFrame ();
+			step (TAKING); f = {}; r = {}; dup->ReleaseFrame (); step (LETTING);
 		}
 		else if (hr == DXGI_ERROR_WAIT_TIMEOUT) lostAt = t; else { dup = {}; tryAt = t; }
-		askedAt = now (); asking = std::max (asking, askedAt - t); owed = arrow () || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
+		const bool moved = arrow (); step (POINTER); askedAt = now (); asking = std::max (asking, askedAt - t); owed = moved || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
 		const double when = owed ? turnAfter (at, t, hz) : 0; if (!when) return false; at = when; owed = false; return true; // (a mouse says it moved up to 8000 times a second. The screen shows that no oftener than anything else, and with the next picture if there is one)
 	}
 private:

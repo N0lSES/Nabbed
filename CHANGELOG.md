@@ -23,6 +23,7 @@ What's recorded moves like the game did, and it keeps up with games that take ev
 - It always records the newest picture. A game faster than 60 fps could fill up the queue, and Nabbed got pictures that were already old.
 - Drawing no longer waits for anything slow: looking for games, starting to capture a window, packing the sound, or saving a clip.
 - The picture in Nabbed's window isn't drawn while a game covers it.
+- The log lists the stutters in a recording: when, how long, and what held it up.
 - The log says how many new pictures a second the game really gave, so stutter can be traced.
 
 ## 0.1.1

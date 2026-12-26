@@ -78,7 +78,7 @@ void Stage::see (Live& l, const Source& s, const Game& game, bool pointer, doubl
 		if (k == "game" && l.grab && !l.mon && !l.making && !l.noOut && t >= l.tryAt && l.grab->how != std::wstring_view (L"off the screen") && GetForegroundWindow () == want && fillsScreen (want)) { l.tryAt = t + 3; ask (l, want, nullptr, pointer); } // (it's all there is to see now, so it can be read off the screen)
 		if (l.making && l.making->done) { l.grab = std::move (l.making->grab); l.noOut = l.making->full && l.grab && l.grab->how != std::wstring_view (L"off the screen"); l.arrow = {}; l.shapes = 0; l.peeked = false; if (k == "window") l.of = l.making->of; l.making.reset (); if (!l.grab && (l.of || l.mon)) l.grab = copyGrab (dev.p, l.mon ? nullptr : l.of, l.mon); l.gotAt = t; l.saw = false; l.counted = 0; }
 		if (!l.grab) { if (!l.making && !want && !on && l.bmp) { l.bmp = {}; l.from = nullptr; l.shape = 0; } return; }
-		if (bool newer = std::exchange (l.peeked, false); newer = l.grab->look () || newer, shown_ = l.grab->at, came_ = l.grab->came, newer) { l.gotAt = t; l.saw = fresh_ = true; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; if (l.grab->pointed && l.shapes != l.grab->shapes) { l.shapes = l.grab->shapes; l.arrow = made (l.grab->shape); } }
+		if (bool newer = std::exchange (l.peeked, false); newer = newer || l.grab->look (), shown_ = l.grab->at, came_ = l.grab->came, newer) { l.gotAt = t; l.saw = fresh_ = true; if (l.grab->tex.p != l.from) { l.from = l.grab->tex.p; l.bmp = wrap (l.from); } l.shape = (double)l.grab->w / l.grab->h; if (l.grab->pointed && l.shapes != l.grab->shapes) { l.shapes = l.grab->shapes; l.arrow = made (l.grab->shape); } }
 		else if (k == "game" && !l.saw && !l.mon && t - l.gotAt > 2 && GetForegroundWindow () == want) { l.mon = MonitorFromWindow (want, MONITOR_DEFAULTTONEAREST); l.grab.reset (); ask (l, nullptr, l.mon, pointer); } // (some that take the whole screen over can only be seen that way)
 	}
 	else if (k == "camera") { if (!l.cam || (l.cam->over () && t >= l.tryAt)) { l.tryAt = t + 5; l.cam = std::make_unique<Camera> (wide (s.target)); } if (l.cam->look (l.still)) { if (l.bmp && l.bmp->GetPixelSize ().width == (UINT32)l.still.w && l.bmp->GetPixelSize ().height == (UINT32)l.still.h) l.bmp->CopyFromMemory (nullptr, l.still.px.data (), (UINT32)l.still.w * 4); else l.bmp = made (l.still); l.shape = (double)l.still.w / l.still.h; } }
@@ -100,6 +100,7 @@ int Stage::rate (const Game& game)
 	return most ? most : mons.empty () ? 60 : mons[0].hz;
 }
 int Stage::hz () { const Live* l = only (); return l ? l->grab->hz : 0; }
+std::array<double, Grab::STEPS> Stage::slow () { std::array<double, Grab::STEPS> v {}; if (Live* l = only ()) for (int i = 0; i < Grab::STEPS; i++) v[(size_t)i] = std::exchange (l->grab->slow[i], 0.0); return v; }
 bool Stage::follows () { return only () != nullptr; }
 bool Stage::peek () { Live* l = only (); if (!l) return false; if (l->grab->look ()) l->peeked = true; shown_ = l->grab->at; came_ = l->grab->came; return l->peeked; }
 void Stage::draw (const Game& game, bool pointer)

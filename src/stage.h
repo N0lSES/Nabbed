@@ -1,5 +1,6 @@
 // Scenes: what's in the picture, and where. The stage puts them together, many times a second.
 #pragma once
+#include <array>
 #include "capture.h"
 #include "ui.h"
 #include <d2d1_1.h>
@@ -30,6 +31,7 @@ public:
 	bool news () const { return fresh_ || !plain; } // not the same picture as last time
 	int rate (const Game&); // how many a second the screen does that's being recorded
 	int hz (); // the same, for what follows says
+	std::array<double, Grab::STEPS> slow (); // the longest each part of looking took, since it was last asked
 	bool follows (); // it's one thing in the whole picture, that says when each picture of it was shown
 	bool peek (); // has it shown another one? For follows. draw is what takes it
 	double shownAt () const { return shown_; } int64_t shownYet () const { return came_; } // after draw or peek: when it was, and how many there have been
