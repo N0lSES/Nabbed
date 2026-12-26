@@ -80,13 +80,14 @@ bool Pack::changer () // the card turns the pictures into what the encoder eats,
 }
 bool Pack::change (ID3D11Texture2D* p, ID3D11VideoProcessorOutputView* to)
 {
+	if (!to && Nv::start) return true; // (the tests' own card, where Windows has none to change pictures with)
 	auto& v = from[p]; if (!v) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC d {}; d.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (FAILED (vd->CreateVideoProcessorInputView (p, ve.p, &d, v.put ()))) return false; }
 	D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, to, 0, 1, &q))) return false; ctx->Flush (); return true; // (off to the card now, not when there's enough of it to be worth the trip)
 }
 std::unique_ptr<Pack> Pack::direct (ID3D11Device* d, Want w, std::wstring& no)
 {
-	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = true; p->name = L"NVIDIA H.264, directly"; d->AddRef (); p->dev.p = d; d->GetImmediateContext (p->ctx.put ()); if (!p->changer ()) { no = L"the card can't change its pictures"; return nullptr; } p->nv = Nv::make (d, w.w, w.h, w.fps, w.bits, no); if (!p->nv) return nullptr;
-	for (auto* t : p->nv->pictures ()) { D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (p->vd->CreateVideoProcessorOutputView (t, p->ve.p, &o, p->onto[t].put ()))) { no = L"its pictures can't be drawn on"; return nullptr; } } return p;
+	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = true; p->name = L"NVIDIA H.264, directly"; d->AddRef (); p->dev.p = d; d->GetImmediateContext (p->ctx.put ()); if (!p->changer () && !Nv::start) { no = L"the card can't change its pictures"; return nullptr; } p->nv = Nv::make (d, w.w, w.h, w.fps, w.bits, no); if (!p->nv) return nullptr;
+	if (p->vp) for (auto* t : p->nv->pictures ()) { D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (p->vd->CreateVideoProcessorOutputView (t, p->ve.p, &o, p->onto[t].put ()))) { no = L"its pictures can't be drawn on"; return nullptr; } } return p;
 }
 bool Pack::start (ID3D11Device* d, IMFTransform* x)
 {
