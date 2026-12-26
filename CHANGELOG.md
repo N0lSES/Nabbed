@@ -18,6 +18,7 @@ What's recorded moves like the game did, and it keeps up with games that take ev
 - However few pictures get through, there's still one a second that a clip can start from.
 - What's recorded is most often one game or one screen, and that goes straight to the encoder now, with less work for the card.
 - The log says how long each step takes, and how full and how busy the graphics card is.
+- If Nabbed's window goes blank, which can happen after a game has kept the graphics card to itself, it notices and draws itself again.
 - Opening a newer Nabbed closes the older one that started with Windows, and takes its place. Before, the old one simply stayed.
 - It always records the newest picture. A game faster than 60 fps could fill up the queue, and Nabbed got pictures that were already old.
 - Drawing no longer waits for anything slow: looking for games, starting to capture a window, packing the sound, or saving a clip.

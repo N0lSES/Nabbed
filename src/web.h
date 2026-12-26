@@ -9,12 +9,14 @@ struct Host
 	std::function<void (const json&)> heard;
 	std::function<std::vector<uint8_t> (const std::string& id, std::wstring& type)> picture;
 	std::function<void (bool shown)> sized;
+	std::function<void (const std::wstring&)> log;
 	fs::path cache;
 	std::vector<std::pair<std::wstring, fs::path>> folders; // names the page can play videos from: https://name/
 };
 void open (Host, const std::wstring& page); // "main", "clips", "trim" or "settings". It's made when opened and gone when closed.
 void send (const json&);
 bool isOpen ();
+void dark (); // the build's own check: nothing's drawn any more, and it has to notice
 HWND window ();
 void hide (bool);
 void close ();

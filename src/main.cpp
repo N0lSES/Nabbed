@@ -4,6 +4,7 @@
 #include "nabbit.h"
 #include "store.h"
 #include "web.h"
+#include <fstream>
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -38,7 +39,7 @@ public:
 	void start (bool quiet) { listen (true); tray (NIM_ADD); store.look (); store.expire (Store::clock ()); tidy (); SetTimer (hwnd, TEMP, 20000, nullptr); if (!store.set.welcomed) { welcome (); quiet = false; } startWithWindows (); SetTimer (hwnd, BEAT, 90, nullptr); if (!quiet) pages (L"main"); }
 	void pages (const wchar_t* p)
 	{
-		web::Host h; h.cache = cache; std::error_code no; fs::create_directories (store.folder (), no); fs::create_directories (cache / L"Sounds", no); h.folders = {{L"clips.nabbit", store.folder ()}, {L"sounds.nabbit", cache / L"Sounds"}}; h.heard = [this] (const json& j) { heard (j); }; h.picture = [this] (const std::string& id, std::wstring& type) { type = L"image/jpeg"; return store.find (id) ? readFile (look (id)) : std::vector<uint8_t> (); }; h.sized = [this] (bool on) { if (!on && view) ShowWindow (view, SW_HIDE); };
+		web::Host h; h.cache = cache; std::error_code no; fs::create_directories (store.folder (), no); fs::create_directories (cache / L"Sounds", no); h.folders = {{L"clips.nabbit", store.folder ()}, {L"sounds.nabbit", cache / L"Sounds"}}; h.heard = [this] (const json& j) { heard (j); }; h.picture = [this] (const std::string& id, std::wstring& type) { type = L"image/jpeg"; return store.find (id) ? readFile (look (id)) : std::vector<uint8_t> (); }; h.log = [this] (const std::wstring& t) { log (t); }; h.sized = [this] (bool on) { if (!on && view) ShowWindow (view, SW_HIDE); };
 		web::open (h, p); SetTimer (hwnd, BEAT, 90, nullptr);
 	}
 	void thumb (const std::string& id, const Image& i) const { if (i) writeFile (look (id), encode (i, Kind::jpg)); }
@@ -273,9 +274,13 @@ static Image desktop () // what's really on the screen, for the build's own chec
 	const int w = GetSystemMetrics (SM_CXSCREEN), h = GetSystemMetrics (SM_CYSCREEN); Image i (w, h); const HDC s = GetDC (nullptr), d = CreateCompatibleDC (s); BITMAPINFO b {}; b.bmiHeader = {sizeof (BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; void* p = nullptr; const HBITMAP m = CreateDIBSection (d, &b, DIB_RGB_COLORS, &p, nullptr, 0); const HGDIOBJ o = SelectObject (d, m); BitBlt (d, 0, 0, w, h, s, 0, 0, SRCCOPY | CAPTUREBLT); GdiFlush (); for (size_t k = 0; k < i.px.size (); k++) i.px[k] = ((uint32_t*)p)[k] | 0xFF000000u; SelectObject (d, o); DeleteObject (m); DeleteDC (d); ReleaseDC (nullptr, s); return i;
 }
 static uint64_t versionOf (const std::wstring& f) { DWORD no = 0; const DWORD n = GetFileVersionInfoSizeW (f.c_str (), &no); std::vector<char> d (n); VS_FIXEDFILEINFO* v = nullptr; UINT k = 0; return n && GetFileVersionInfoW (f.c_str (), 0, n, d.data ()) && VerQueryValueW (d.data (), L"\\", (void**)&v, &k) && v ? (uint64_t)v->dwFileVersionMS << 32 | v->dwFileVersionLS : 0; }
+static uint32_t builtAt (const std::wstring& f) // when it was built, as it says itself
+{
+	std::ifstream i (fs::path (f), std::ios::binary); uint32_t at = 0, t = 0; i.seekg (0x3C); i.read ((char*)&at, 4); i.seekg ((std::streamoff)at + 8); i.read ((char*)&t, 4); return i ? t : 0;
+}
 static bool takeOver (HWND h) // an older Nabbed is still running (it starts with Windows, from wherever it was then): that one closes, and what it was recording is kept
 {
-	DWORD id = 0, n = 2048; GetWindowThreadProcessId (h, &id); const HANDLE p = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, id); if (!p) return false; wchar_t me[2048] = L"", it[2048] = L""; GetModuleFileNameW (nullptr, me, 2048); QueryFullProcessImageNameW (p, 0, it, &n); const uint64_t mine = versionOf (me), its = versionOf (it); const bool gone = its && mine > its && PostMessageW (h, WM_CLOSE, 0, 0) && WaitForSingleObject (p, 15000) == WAIT_OBJECT_0; CloseHandle (p); return gone;
+	DWORD id = 0, n = 2048; GetWindowThreadProcessId (h, &id); const HANDLE p = OpenProcess (PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, id); if (!p) return false; wchar_t me[2048] = L"", it[2048] = L""; GetModuleFileNameW (nullptr, me, 2048); QueryFullProcessImageNameW (p, 0, it, &n); const uint64_t mine = versionOf (me), its = versionOf (it); const bool gone = its && (mine > its || (mine == its && builtAt (me) > builtAt (it) && builtAt (it))) && PostMessageW (h, WM_CLOSE, 0, 0) && WaitForSingleObject (p, 15000) == WAIT_OBJECT_0; CloseHandle (p); return gone;
 }
 int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 {
@@ -292,7 +297,7 @@ int WINAPI wWinMain (HINSTANCE me, HINSTANCE, PWSTR, int)
 		else
 		{
 			const auto png = [&] (const wchar_t* f) { return [&check, f] { writeFile (check / f, encode (desktop (), Kind::png)); }; };
-			web::pictures (check, {{L"nabbedGo('main')", 6000, [&] { const Image i = desktop (); writeFile (check / L"1-main.png", encode (i, Kind::png)); RECT r {}; const HWND v = FindWindowExW (web::window (), nullptr, L"NabbedView", nullptr); GetWindowRect (v, &r); const int x = (r.left + r.right) / 2, y = r.top + (r.bottom - r.top) * 45 / 100; char t[120]; snprintf (t, 120, "%d x %d, in the middle %06X", (int)(r.right - r.left), (int)(r.bottom - r.top), x >= 0 && y >= 0 && x < i.w && y < i.h ? i.at (x, y) & 0xFFFFFF : 0); writeFile (check / L"webview.txt", std::vector<uint8_t> (t, t + strlen (t))); }}, {L"tell('nab')", 4000, png (L"2-saved.png")}, {L"nabbedGo('clips')", 1500, {}}, {L"open_(state.clips[0].id)", 6000, png (L"3-trim.png")}, {L"produce('save')", 9000, {}}, {L"nabbedGo('settings')", 1500, {}}, {L"nabbedGo('main'); adding(true)", 1500, png (L"4-add.png")}, {L"adding(false)", 1000, [&] { app.sample (); }}, {L"1", 1200, png (L"5-ingame.png")}}, [&] (int c) { code = c; PostQuitMessage (0); }); app.pages (L"main"); if (!web::isOpen ()) PostQuitMessage (0);
+			web::pictures (check, {{L"nabbedGo('main')", 6000, [&] { const Image i = desktop (); writeFile (check / L"1-main.png", encode (i, Kind::png)); RECT r {}; const HWND v = FindWindowExW (web::window (), nullptr, L"NabbedView", nullptr); GetWindowRect (v, &r); const int x = (r.left + r.right) / 2, y = r.top + (r.bottom - r.top) * 45 / 100; char t[120]; snprintf (t, 120, "%d x %d, in the middle %06X", (int)(r.right - r.left), (int)(r.bottom - r.top), x >= 0 && y >= 0 && x < i.w && y < i.h ? i.at (x, y) & 0xFFFFFF : 0); writeFile (check / L"webview.txt", std::vector<uint8_t> (t, t + strlen (t))); }}, {L"tell('nab')", 4000, png (L"2-saved.png")}, {L"nabbedGo('clips')", 1500, {}}, {L"open_(state.clips[0].id)", 6000, png (L"3-trim.png")}, {L"produce('save')", 9000, {}}, {L"nabbedGo('settings')", 1500, {}}, {L"nabbedGo('main'); adding(true)", 1500, png (L"4-add.png")}, {L"adding(false)", 1000, [&] { app.sample (); }}, {L"1", 1200, png (L"5-ingame.png")}, {L"1", 300, [] { web::dark (); }}, {L"1", 6000, png (L"6-again.png")}}, [&] (int c) { code = c; PostQuitMessage (0); }); app.pages (L"main"); if (!web::isOpen ()) PostQuitMessage (0);
 		}
 		MSG m; while (GetMessageW (&m, nullptr, 0, 0) > 0) { TranslateMessage (&m); DispatchMessageW (&m); } if (!check.empty ()) web::close ();
 	}
