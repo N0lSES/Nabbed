@@ -122,7 +122,7 @@ void Engine::watch () // the screens and the games. It means asking about every 
 bool Engine::begin () // the encoder, and everything that goes with it
 {
 	const Pack::Want w {stage.w, stage.h, have.fps, bitsFor (stage.w, stage.h, have.fps, have.quality)}; auto p = Pack::make (stage.dev.p, w, skip); std::lock_guard v (voice); std::lock_guard l (lock); pack = std::move (p); last = -1;
-	if (out.log) out.log ((pack ? L"started: Nabbed " + wide (NABBED_VERSION) + L", " + pack->name + (pack->card ? L" (card)" : L" (processor)") + (stage.warp ? L", drawn by the processor" : L"") + L", " + stage.turn : std::wstring (L"no encoder")) + L", " + std::to_wstring (w.w) + L"x" + std::to_wstring (w.h) + L" at " + std::to_wstring (w.fps) + about () + (Pack::tried.empty () ? L"" : L". " + Pack::tried)); missedBefore = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0; stage.seen (); sent = spared = 0; keyAt = (int64_t)(nabbed::now () * 90000); packs = 0; cameAt = 0; lostNow = 0;
+	if (out.log) out.log ((pack ? L"started: Nabbed " + wide (NABBED_VERSION) + L", " + pack->name + (pack->card ? L" (card)" : L" (processor)") + (stage.warp ? L", drawn by the processor" : L"") + L", " + stage.turn : std::wstring (L"no encoder")) + L", " + std::to_wstring (w.w) + L"x" + std::to_wstring (w.h) + L" at " + std::to_wstring (w.fps) + about () + (Pack::tried.empty () ? L"" : L". " + Pack::tried)); missedBefore = 0; wasThen = usual = 0; gaps.clear (); hitches.clear (); hitched = 0; logAt = nabbed::now (); slowest = 0; packedFrames = 0; stage.seen (); sent = spared = 0; keyAt = (int64_t)(nabbed::now () * 90000); packs = 0; cameAt = 0; lostNow = 0;
 	if (!pack) { st.problem = L"Windows couldn't make the video. Some versions need the Media Feature Pack."; return false; }
 	const auto had = names; names = {"Everything"}; from = {-1}; for (int c = 0; c < CHANNELS; c++) if (have.track[c] && !ears->leave[c]) { names.push_back (CHANNEL[c]); from.push_back (c); } if (names != had) { held.clear (); sps.clear (); pps.clear (); } voices.clear (); block = -1; speak = true; st.card = pack->card; st.encoder = pack->name; st.problem.clear (); st.missed = st.all = 0; late = lateBefore = 0; most = 0; return true;
 }
@@ -179,7 +179,7 @@ void Engine::turn ()
 		const double gap = got ? shownThen - (double)sent / 90000 : 0; if (got && (sent <= 0 || (gap >= 0.001 && (pace <= fps * 1.02 || shownThen >= nextAt - 0.5 / pace)))) // (from a faster screen, those nearest to when one is due: as many a second as was asked for)
 		{
 			nextAt = std::max (nextAt + 1.0 / fps, shownThen - 1.0 / fps); due = std::max (sent + 90, (int64_t)std::llround (shownThen * 90000)); if (sent > 0 && gap > 1.6 / fps && gap < 5) skipped = std::max<int64_t> (0, std::min (all - cameAt, (int64_t)(gap * fps + 0.25)) - 1); cameAt = all;
-			const auto slow = stage.slow (); const double wait = shownThen - std::exchange (wasThen, shownThen); if (wait > 0 && wait < 20)
+			const auto slow = stage.slow (); const double before = std::exchange (wasThen, shownThen), wait = before > 0 ? shownThen - before : 0; if (wait > 0 && wait < 20)
 			{
 				if (gaps.size () < 20000) gaps.push_back ((float)wait); if (usual > 0 && wait > std::max (0.028, usual * 1.9))
 				{
