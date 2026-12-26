@@ -8,6 +8,7 @@ What's recorded moves like the game did, and it keeps up with games that take ev
 - Smoothness has a new choice, As the screen. It records every picture your screen shows, up to 240 a second, and is the smoothest there is. Settings says so when what you've picked doesn't go into your screen evenly.
 - Times are evened out to the pace of the screen, as Windows gives them a millisecond or so off.
 - Recording fewer pictures than the screen shows no longer keeps a processor core busy.
+- Moving the mouse no longer adds extra pictures to a recording.
 - The picture in Nabbed's own window is drawn on the side, and never holds up the recording.
 - Run as administrator, and with Windows' hardware-accelerated GPU scheduling off, Nabbed gets its turn on the graphics card before the game does, as OBS does.
 - A screen, and a game that fills one, is read straight off the screen, as OBS does. Before, Windows was asked to put a picture together for it, and next to a heavy game that came late.

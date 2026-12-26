@@ -44,7 +44,8 @@ public:
 			f = {}; r = {}; dup->ReleaseFrame ();
 		}
 		else if (hr == DXGI_ERROR_WAIT_TIMEOUT) lostAt = t; else { dup = {}; tryAt = t; }
-		const bool moved = arrow (); if (fresh) at = std::max (at, at_); else if (moved) at = t; return moved || fresh;
+		owed = arrow () || owed; if (fresh) { at = std::max (at, at_); owed = false; return true; }
+		const double turn = 1.0 / (hz > 0 ? hz : 60); if (!owed || t - at < turn * 1.6) return false; at += std::floor ((t - at) / turn) * turn; owed = false; return true; // (a mouse says it moved up to 8000 times a second. The screen shows that no oftener than anything else, and with the next picture if there is one)
 	}
 private:
 	bool arrow () // true: it changed
@@ -52,7 +53,7 @@ private:
 		CURSORINFO c {}; c.cbSize = sizeof c; const bool on = arrows && tex && GetCursorInfo (&c) && (c.flags & CURSOR_SHOWING) && PtInRect (&box, c.ptScreenPos); if (!on) return std::exchange (pointed, false);
 		if (c.hCursor != which) { which = c.hCursor; hx = hy = 0; shape = arrowOf (c.hCursor, hx, hy); shapes++; } const int x = c.ptScreenPos.x - box.left - hx, y = c.ptScreenPos.y - box.top - hy; const bool same = pointed && x == px && y == py && shapes == drawn; pointed = (bool)shape; px = x; py = y; drawn = shapes; return !same && pointed;
 	}
-	HWND win; RECT box; double at_ = 0; bool arrows; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput> output; Com<IDXGIOutputDuplication> dup; double lostAt = now (), tryAt = 0, freshAt = 0; HCURSOR which = nullptr; int hx = 0, hy = 0, drawn = 0;
+	HWND win; RECT box; double at_ = 0; bool arrows; Com<ID3D11Device> dev; Com<ID3D11DeviceContext> ctx; Com<IDXGIOutput> output; Com<IDXGIOutputDuplication> dup; double lostAt = now (), tryAt = 0, freshAt = 0; HCURSOR which = nullptr; bool owed = false; int hx = 0, hy = 0, drawn = 0;
 };
 std::unique_ptr<Grab> outGrab (ID3D11Device* d, HMONITOR m, HWND game, bool pointer)
 {
