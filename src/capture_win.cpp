@@ -51,7 +51,7 @@ public:
 			const auto surface = last.Surface ().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess> (); winrt::com_ptr<ID3D11Texture2D> t; winrt::check_hresult (surface->GetInterface (winrt::guid_of<ID3D11Texture2D> (), t.put_void ())); D3D11_TEXTURE2D_DESC d; t->GetDesc (&d); const auto now = last.ContentSize (); D3D11_BOX b {0, 0, 0, std::min (d.Width, (UINT)std::max (1, now.Width)), std::min (d.Height, (UINT)std::max (1, now.Height)), 1}; bool ok = true; if (win) ok = clientBox (win, b.right, b.bottom, b);
 			if (ok)
 			{
-				const int a = (int)(b.right - b.left), c = (int)(b.bottom - b.top); if (!tex || a != w || c != h) { D3D11_TEXTURE2D_DESC q {}; q.Width = (UINT)a; q.Height = (UINT)c; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_B8G8R8A8_UNORM; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; winrt::check_hresult (dev->CreateTexture2D (&q, nullptr, tex.put ())); w = a; h = c; }
+				const int a = (int)(b.right - b.left), c = (int)(b.bottom - b.top); if (!tex || a != w || c != h) { D3D11_TEXTURE2D_DESC q {}; q.Width = (UINT)a; q.Height = (UINT)c; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_B8G8R8A8_UNORM; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET; winrt::check_hresult (dev->CreateTexture2D (&q, nullptr, tex.put ())); tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM); w = a; h = c; }
 				ctx->CopySubresourceRegion (tex.p, 0, 0, 0, 0, t.get (), 0, &b);
 			}
 			last.Close (); if (now.Width != size.Width || now.Height != size.Height) { size = now; if (size.Width > 0 && size.Height > 0) pool.Recreate (device, BGRA, 2, size); } return ok;

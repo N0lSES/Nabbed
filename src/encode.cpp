@@ -60,6 +60,10 @@ void Pack::wrong (const wchar_t* what, HRESULT hr) { if (bad) return; wchar_t t[
 std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 {
 	tried.clear (); if (!startMedia () || !dev) return nullptr;
+	if (Com<IDXGIDevice> g; SUCCEEDED (dev->QueryInterface (__uuidof (IDXGIDevice), g.out ()))) // NVIDIA's is asked directly first
+	{
+		Com<IDXGIAdapter> ad; DXGI_ADAPTER_DESC d {}; if (SUCCEEDED (g->GetAdapter (ad.put ())) && SUCCEEDED (ad->GetDesc (&d)) && d.VendorId == 0x10DE) { std::wstring no; if (skip-- > 0) tried += L"NVIDIA directly left out; "; else if (auto p = direct (dev, w, no)) return p; else tried += L"NVIDIA directly: " + no + L"; "; }
+	}
 	for (const bool card : {true, false}) for (const auto& a : encoders (dev, card))
 	{
 		WCHAR n[256] = L""; a->GetString (MFT_FRIENDLY_NAME_Attribute, n, 256, nullptr); if (skip-- > 0) { tried += std::wstring (n) + L" left out; "; continue; } std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = card; p->name = n; Com<IMFTransform> t; HRESULT hr = a->ActivateObject (__uuidof (IMFTransform), t.out ()); if (SUCCEEDED (hr) && p->start (dev, t.p)) return p;
@@ -68,17 +72,30 @@ std::unique_ptr<Pack> Pack::make (ID3D11Device* dev, Want w, int skip)
 	return nullptr;
 }
 Pack::~Pack () { quit = true; if (thread.joinable ()) thread.join (); if (t) { t->ProcessMessage (MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0); t->ProcessMessage (MFT_MESSAGE_COMMAND_FLUSH, 0); Com<IMFShutdown> s; if (SUCCEEDED (t.as (s))) s->Shutdown (); } }
+bool Pack::changer () // the card turns the pictures into what the encoder eats, if it can
+{
+	const int w = want.w, h = want.h; D3D11_VIDEO_PROCESSOR_CONTENT_DESC c {}; c.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE; c.InputWidth = c.OutputWidth = (UINT)w; c.InputHeight = c.OutputHeight = (UINT)h; c.InputFrameRate = c.OutputFrameRate = {(UINT)want.fps, 1}; c.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL; UINT can = 0;
+	if (FAILED (dev.as (vd)) || FAILED (ctx.as (vc)) || FAILED (vd->CreateVideoProcessorEnumerator (&c, ve.put ())) || FAILED (ve->CheckVideoProcessorFormat (DXGI_FORMAT_NV12, &can)) || !(can & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) || FAILED (vd->CreateVideoProcessor (ve.p, 0, vp.put ()))) return false;
+	D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb {}, yuv {}; yuv.YCbCr_Matrix = 1; yuv.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235; rgb.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255; vc->VideoProcessorSetStreamColorSpace (vp.p, 0, &rgb); vc->VideoProcessorSetOutputColorSpace (vp.p, &yuv); vc->VideoProcessorSetStreamAutoProcessingMode (vp.p, 0, FALSE); return true;
+}
+bool Pack::change (ID3D11Texture2D* p, ID3D11VideoProcessorOutputView* to)
+{
+	auto& v = from[p]; if (!v) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC d {}; d.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (FAILED (vd->CreateVideoProcessorInputView (p, ve.p, &d, v.put ()))) return false; }
+	D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, to, 0, 1, &q))) return false; ctx->Flush (); return true; // (off to the card now, not when there's enough of it to be worth the trip)
+}
+std::unique_ptr<Pack> Pack::direct (ID3D11Device* d, Want w, std::wstring& no)
+{
+	std::unique_ptr<Pack> p (new Pack); p->want = w; p->card = true; p->name = L"NVIDIA H.264, directly"; d->AddRef (); p->dev.p = d; d->GetImmediateContext (p->ctx.put ()); if (!p->changer ()) { no = L"the card can't change its pictures"; return nullptr; } p->nv = Nv::make (d, w.w, w.h, w.fps, w.bits, no); if (!p->nv) return nullptr;
+	for (auto* t : p->nv->pictures ()) { D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (p->vd->CreateVideoProcessorOutputView (t, p->ve.p, &o, p->onto[t].put ()))) { no = L"its pictures can't be drawn on"; return nullptr; } } return p;
+}
 bool Pack::start (ID3D11Device* d, IMFTransform* x)
 {
 	d->AddRef (); dev.p = d; d->GetImmediateContext (ctx.put ()); x->AddRef (); t.p = x; const int w = want.w, h = want.h;
 	{ Com<IMFAttributes> a; if (SUCCEEDED (t->GetAttributes (a.put ())) && a) { UINT32 async = 0; a->GetUINT32 (MF_TRANSFORM_ASYNC, &async); if (async) { a->SetUINT32 (MF_TRANSFORM_ASYNC_UNLOCK, TRUE); if (FAILED (t.as (events))) return false; } eager = async && !careful; if (!eager) a->SetUINT32 (MF_LOW_LATENCY, TRUE); } } // (a card does several at once if it's let)
-	// The card turns the pictures into what the encoder eats, if it can
-	D3D11_VIDEO_PROCESSOR_CONTENT_DESC c {}; c.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE; c.InputWidth = c.OutputWidth = (UINT)w; c.InputHeight = c.OutputHeight = (UINT)h; c.InputFrameRate = c.OutputFrameRate = {(UINT)want.fps, 1}; c.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL; UINT can = 0;
-	if (card && SUCCEEDED (dev.as (vd)) && SUCCEEDED (ctx.as (vc)) && SUCCEEDED (vd->CreateVideoProcessorEnumerator (&c, ve.put ())) && SUCCEEDED (ve->CheckVideoProcessorFormat (DXGI_FORMAT_NV12, &can)) && (can & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT) && SUCCEEDED (vd->CreateVideoProcessor (ve.p, 0, vp.put ())))
+	if (card && changer ())
 	{
-		D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb {}, yuv {}; yuv.YCbCr_Matrix = 1; yuv.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235; rgb.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255; vc->VideoProcessorSetStreamColorSpace (vp.p, 0, &rgb); vc->VideoProcessorSetOutputColorSpace (vp.p, &yuv); vc->VideoProcessorSetStreamAutoProcessingMode (vp.p, 0, FALSE);
 		D3D11_TEXTURE2D_DESC q {}; q.Width = (UINT)w; q.Height = (UINT)h; q.MipLevels = q.ArraySize = 1; q.Format = DXGI_FORMAT_NV12; q.SampleDesc.Count = 1; q.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_VIDEO_ENCODER;
-		for (int i = 0; i < 24; i++) { Slot s; D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) { q.BindFlags = D3D11_BIND_RENDER_TARGET; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) break; } if (FAILED (vd->CreateVideoProcessorOutputView (s.tex.p, ve.p, &o, s.view.put ()))) break; slots.push_back (std::move (s)); }
+		for (int i = 0; i < 24; i++) { Slot s; D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC o {}; o.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) { q.BindFlags = D3D11_BIND_RENDER_TARGET; if (FAILED (dev->CreateTexture2D (&q, nullptr, s.tex.put ()))) break; } if (FAILED (vd->CreateVideoProcessorOutputView (s.tex.p, ve.p, &o, s.view.put ()))) break; s.tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM); slots.push_back (std::move (s)); }
 		if (slots.size () < 24) { slots.clear (); vp = {}; }
 	}
 	if (card) { UINT token = 0; if (FAILED (MFCreateDXGIDeviceManager (&token, manager.put ())) || FAILED (manager->ResetDevice (dev.p, token))) return false; if (FAILED (t->ProcessMessage (MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)manager.p))) { slots.clear (); vp = {}; } }
@@ -98,8 +115,7 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 	Com<IMFSample> s; Com<IMFMediaBuffer> b; const int w = want.w, h = want.h;
 	if (vp)
 	{
-		auto& v = from[p]; if (!v) { D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC d {}; d.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D; if (FAILED (vd->CreateVideoProcessorInputView (p, ve.p, &d, v.put ()))) return s; }
-		Slot& o = slots[at++ % slots.size ()]; D3D11_VIDEO_PROCESSOR_STREAM q {}; q.Enable = TRUE; q.pInputSurface = v.p; if (FAILED (vc->VideoProcessorBlt (vp.p, o.view.p, 0, 1, &q))) return s; ctx->Flush (); // (off to the card now, not when there's enough of it to be worth the trip)
+		Slot& o = slots[at++ % slots.size ()]; if (!change (p, o.view.p)) return s;
 		if (FAILED (MFCreateDXGISurfaceBuffer (__uuidof (ID3D11Texture2D), o.tex.p, 0, FALSE, b.put ()))) return s; Com<IMF2DBuffer> two; DWORD n = (DWORD)(w * h * 3 / 2); if (SUCCEEDED (b.as (two))) two->GetContiguousLength (&n); b->SetCurrentLength (n);
 	}
 	else // by hand
@@ -112,6 +128,10 @@ Com<IMFSample> Pack::sample (ID3D11Texture2D* p)
 }
 bool Pack::give (ID3D11Texture2D* p, int64_t n)
 {
+	if (nv)
+	{
+		if (bad || nv->broken ()) return false; auto* const t = nv->room (); if (!t) return false; if (!change (p, onto[t].p)) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; } nv->give (n, wantKey.exchange (false)); given++; return true;
+	}
 	if (!events) pump (); { std::lock_guard l (lock); if (bad || waiting.size () >= (events ? 16u : 8u)) return false; } auto s = sample (p); if (!s) { wrong (L"changing a picture", dev->GetDeviceRemovedReason ()); return false; }
 	s->SetSampleTime (n * SECOND / want.fps); s->SetSampleDuration (SECOND / want.fps); { std::lock_guard l (lock); waiting.push_back ({std::move (s), n}); } given++; if (!events) pump (); return true;
 }
@@ -149,7 +169,14 @@ bool Pack::out ()
 	}
 	return false;
 }
-std::vector<Packet> Pack::take () { if (!events) pump (); std::lock_guard l (lock); return std::exchange (ready, {}); }
+std::vector<Packet> Pack::take ()
+{
+	if (nv)
+	{
+		std::vector<Packet> v; for (auto& o : nv->take ()) { Packet p; Bytes a, c; auto d = std::make_shared<Bytes> (unpackPicture (o.data.data (), o.data.size (), a, c, p.key)); if (sps.empty () && !a.empty () && !c.empty ()) { sps = a; pps = c; } made++; if (d->empty ()) continue; if (o.n <= last) { wrong (L"pictures out of order", S_OK); break; } last = o.n; p.data = std::move (d); p.at = o.n * 90000 / want.fps; v.push_back (std::move (p)); } return v;
+	}
+	if (!events) pump (); std::lock_guard l (lock); return std::exchange (ready, {});
+}
 
 // ---------- Sound ----------
 std::unique_ptr<Voice> Voice::make (int bits)

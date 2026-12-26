@@ -16,12 +16,19 @@ HWND findWindow (const std::string& t)
 }
 
 void hurry (const wchar_t* as) { using F = HANDLE (WINAPI*) (LPCWSTR, LPDWORD); static const auto f = (F)(void*)GetProcAddress (LoadLibraryExW (L"avrt.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), "AvSetMmThreadCharacteristicsW"); DWORD n = 0; if (f) f (as, &n); }
+// Whether the card sorts out for itself whose turn it is (Windows' "hardware-accelerated GPU scheduling")
+static bool cardDecides (ID3D11Device* dev)
+{
+	struct Open { LUID id; UINT h; }; struct Ask { UINT h; int what; void* to; UINT size; }; using O = LONG (APIENTRY*) (Open*); using Q = LONG (APIENTRY*) (Ask*); using C = LONG (APIENTRY*) (const UINT*);
+	const HMODULE g = GetModuleHandleW (L"gdi32.dll"); static const auto open = (O)(void*)GetProcAddress (g, "D3DKMTOpenAdapterFromLuid"); static const auto ask = (Q)(void*)GetProcAddress (g, "D3DKMTQueryAdapterInfo"); static const auto shut = (C)(void*)GetProcAddress (g, "D3DKMTCloseAdapter");
+	Com<IDXGIDevice> x; Com<IDXGIAdapter> a; DXGI_ADAPTER_DESC d {}; if (!open || !ask || !shut || FAILED (dev->QueryInterface (__uuidof (IDXGIDevice), x.out ())) || FAILED (x->GetAdapter (a.put ())) || FAILED (a->GetDesc (&d))) return false; Open o {d.AdapterLuid, 0}; if (open (&o)) return false; UINT caps = 0; Ask q {o.h, 70 /* what it can do since Windows 10 2004 */, &caps, sizeof caps}; const bool is = !ask (&q) && (caps & 2); shut (&o.h); return is;
+}
 bool Stage::start (int a, int b)
 {
 	for (const auto t : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP}) for (const UINT f : {(UINT)D3D11_CREATE_DEVICE_VIDEO_SUPPORT, 0u}) if (!dev && SUCCEEDED (D3D11CreateDevice (nullptr, t, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | f, nullptr, 0, D3D11_SDK_VERSION, dev.put (), nullptr, ctx.put ()))) warp = t == D3D_DRIVER_TYPE_WARP;
 	if (!dev) return false; Com<ID3D10Multithread> m; if (SUCCEEDED (dev.as (m))) m->SetMultithreadProtected (TRUE);
 	Com<IDXGIDevice> g; Com<ID2D1Factory1> f; Com<ID2D1Device> d; if (FAILED (dev.as (g)) || FAILED (Ui::get ().d2d.as (f)) || FAILED (f->CreateDevice (g.p, d.put ())) || FAILED (d->CreateDeviceContext (D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2.put ()))) return false;
-	{ using F = LONG (APIENTRY*) (HANDLE, int); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); LONG a = f ? f (GetCurrentProcess (), 4) : -1, b = a && f ? f (GetCurrentProcess (), 3) : 0; wchar_t t[80]; swprintf (t, 80, L"card's turn: %ls", !a ? L"high" : !b ? L"above the rest" : L"like the rest"); turn = t; Com<IDXGIDevice1> late; if (SUCCEEDED (dev.as (late))) late->SetMaximumFrameLatency (16); } // (high, or a bit above the rest where Windows won't have that)
+	{ using F = LONG (APIENTRY*) (HANDLE, int); static const auto f = (F)(void*)GetProcAddress (GetModuleHandleW (L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass"); const bool own = cardDecides (dev.p); const LONG r = f && !own && !warp ? f (GetCurrentProcess (), 5) : -1, a = !r ? 0 : f ? f (GetCurrentProcess (), 4) : -1, b = a && f ? f (GetCurrentProcess (), 3) : 0; wchar_t t[120]; swprintf (t, 120, L"card's turn: %ls%ls", own ? L"its own to decide, " : L"", !r ? L"first" : !a ? L"high" : !b ? L"above the rest" : L"like the rest"); turn = t; Com<IDXGIDevice1> late; if (SUCCEEDED (dev.as (late))) late->SetMaximumFrameLatency (16); } // (first, high where that's not allowed or the card decides, or a bit above the rest: as OBS does)
 	if (FAILED (g->SetGPUThreadPriority (7))) turn += L", no more than that"; // (what OBS does too: a game that uses all of the card would leave nothing for this otherwise)
 	d2->SetTextAntialiasMode (D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); return size (a, b);
 }
@@ -37,7 +44,7 @@ Com<ID2D1Bitmap1> Stage::made (const Image& i)
 bool Stage::size (int a, int b)
 {
 	d2->SetTarget (nullptr); whole = {}; tex = {}; before = {}; beforeTex = {}; w = a; h = b; D3D11_TEXTURE2D_DESC d {}; d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-	return SUCCEEDED (dev->CreateTexture2D (&d, nullptr, tex.put ())) && (whole = wrap (tex.p, true));
+	return SUCCEEDED (dev->CreateTexture2D (&d, nullptr, tex.put ())) && (tex->SetEvictionPriority (DXGI_RESOURCE_PRIORITY_MAXIMUM), whole = wrap (tex.p, true));
 }
 void Stage::set (const Scene& s, bool fade)
 {

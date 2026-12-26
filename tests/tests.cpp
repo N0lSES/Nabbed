@@ -5,6 +5,7 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <strmif.h>
+#include "../third_party/nvEncodeAPI.h"
 
 using namespace nabbed;
 static int bad = 0, count = 0;
@@ -89,6 +90,49 @@ static void cardlike (bool uneven)
 	}
 	for (int i = 0; i < 60; i++) { const auto p = painted (s, i); for (int k = 0; !e->give (p.p, i) && k < 200; k++) Sleep (5); for (auto& x : e->take ()) v.push_back (x); } Sleep (300); for (auto& x : e->take ()) v.push_back (x); printf ("one like a card's: %zu of 60 came out, the first at %lld%s. %s\n", v.size (), v.empty () ? -1LL : (long long)v[0].at, !v.empty () && v[0].key ? ", complete" : "", utf8 (e->why).c_str ()); IS (v.size () >= 55 && !e->broken () && v[0].key && v[0].at == 0);
 }
+// NVIDIA's encoder, or something that behaves like it, as there's no such card here: pictures go in and come out in turn, the
+// rest wait behind them, and asking for one waits for it. It also minds its manners being followed.
+namespace nvlike
+{
+	struct Bits { bool busy = false, done = false; std::vector<uint8_t> d; uint64_t at = 0; }; struct Pic { bool in = false; };
+	static std::mutex m; static std::condition_variable cv; static std::deque<Bits*> todo; static std::thread worker; static bool quit; static int open = 0, pics = 0, bitses = 0, held = 0, rude = 0, most = 0, failAt = -1, given = 0, refuse = 0; static double slow = 1; static NV_ENC_CONFIG got; static NV_ENC_INITIALIZE_PARAMS gotInit;
+	static void work () { for (int i = 0;; i++) { Bits* b; { std::unique_lock l (m); cv.wait (l, [] { return quit || !todo.empty (); }); if (todo.empty ()) return; b = todo.front (); } const double end = now () + (i % 20 == 7 ? 0.09 : 0.011) * slow; while (now () < end) Sleep (1); { std::lock_guard l (m); todo.pop_front (); b->done = true; } cv.notify_all (); } }
+	static NVENCSTATUS NVENCAPI openIt (NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS* p, void** o) { if (refuse == 1) return NV_ENC_ERR_OUT_OF_MEMORY; if (!p->device || p->deviceType != NV_ENC_DEVICE_TYPE_DIRECTX || p->version != NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER) rude++; open++; quit = false; given = 0; *o = &open; worker = std::thread (work); return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI preset (void*, GUID, GUID, NV_ENC_TUNING_INFO, NV_ENC_PRESET_CONFIG* c) { if (c->version != NV_ENC_PRESET_CONFIG_VER || c->presetCfg.version != NV_ENC_CONFIG_VER) rude++; c->presetCfg.frameIntervalP = 3; c->presetCfg.rcParams.enableAQ = 1; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI init (void*, NV_ENC_INITIALIZE_PARAMS* p) { if (refuse == 2) return NV_ENC_ERR_INVALID_PARAM; gotInit = *p; got = *p->encodeConfig; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI reg (void*, NV_ENC_REGISTER_RESOURCE* r) { if (!r->resourceToRegister || r->bufferFormat != NV_ENC_BUFFER_FORMAT_NV12) rude++; pics++; r->registeredResource = new Pic; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI unreg (void*, void* r) { if (((Pic*)r)->in) rude++; delete (Pic*)r; pics--; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI map (void*, NV_ENC_MAP_INPUT_RESOURCE* p) { std::lock_guard l (m); auto* q = (Pic*)p->registeredResource; if (q->in) rude++; q->in = true; held++; p->mappedResource = q; p->mappedBufferFmt = NV_ENC_BUFFER_FORMAT_NV12; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI unmap (void*, void* p) { std::lock_guard l (m); if (!((Pic*)p)->in) rude++; ((Pic*)p)->in = false; held--; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI makeBits (void*, NV_ENC_CREATE_BITSTREAM_BUFFER* b) { bitses++; b->bitstreamBuffer = new Bits; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI dropBits (void*, void* b) { if (((Bits*)b)->busy && failAt < 0) rude++; { std::unique_lock l (m); cv.wait_for (l, std::chrono::seconds (3), [&] { return std::find (todo.begin (), todo.end (), (Bits*)b) == todo.end (); }); } delete (Bits*)b; bitses--; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI encode (void*, NV_ENC_PIC_PARAMS* p)
+	{
+		std::lock_guard l (m); if (p->encodePicFlags & NV_ENC_PIC_FLAG_EOS) return NV_ENC_SUCCESS; if (given == failAt) return NV_ENC_ERR_GENERIC; auto* b = (Bits*)p->outputBitstream; if (b->busy || !((Pic*)p->inputBuffer)->in || p->version != NV_ENC_PIC_PARAMS_VER) rude++; const bool key = !(given++ % (int)got.gopLength) || (p->encodePicFlags & NV_ENC_PIC_FLAG_FORCEIDR); b->busy = true; b->done = false; b->at = p->inputTimeStamp; b->d.clear ();
+		const auto put = [&] (std::initializer_list<int> v) { for (int k : {0, 0, 0, 1}) b->d.push_back ((uint8_t)k); for (int k : v) b->d.push_back ((uint8_t)k); }; if (key) { put ({0x67, 0x64, 0, 0x1f, 0xac, 0xd9, 0x40}); put ({0x68, 0xeb, 0xe3, 0xcb}); } put ({key ? 0x65 : 0x41, 0x88, 0x84, (given & 127) | 128}); todo.push_back (b); most = std::max (most, (int)todo.size ()); cv.notify_all (); return NV_ENC_SUCCESS;
+	}
+	static NVENCSTATUS NVENCAPI lock (void*, NV_ENC_LOCK_BITSTREAM* p) { std::unique_lock l (m); auto* b = (Bits*)p->outputBitstream; if (!b->busy) { rude++; return NV_ENC_ERR_INVALID_CALL; } cv.wait (l, [&] { return b->done; }); p->bitstreamBufferPtr = b->d.data (); p->bitstreamSizeInBytes = (uint32_t)b->d.size (); p->outputTimeStamp = b->at; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI unlock (void*, void* b) { std::lock_guard l (m); ((Bits*)b)->busy = false; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI end (void*) { { std::lock_guard l (m); quit = true; } cv.notify_all (); if (worker.joinable ()) worker.join (); open--; return NV_ENC_SUCCESS; }
+	static NVENCSTATUS NVENCAPI make (NV_ENCODE_API_FUNCTION_LIST* f) { f->nvEncOpenEncodeSessionEx = openIt; f->nvEncGetEncodePresetConfigEx = preset; f->nvEncInitializeEncoder = init; f->nvEncRegisterResource = reg; f->nvEncUnregisterResource = unreg; f->nvEncMapInputResource = map; f->nvEncUnmapInputResource = unmap; f->nvEncCreateBitstreamBuffer = makeBits; f->nvEncDestroyBitstreamBuffer = dropBits; f->nvEncEncodePicture = encode; f->nvEncLockBitstream = lock; f->nvEncUnlockBitstream = unlock; f->nvEncDestroyEncoder = end; return NV_ENC_SUCCESS; }
+	static bool tidy () { const bool ok = !open && !pics && !bitses && !held && !rude; if (!ok) printf ("left behind: %d open, %d pictures, %d for what comes out, %d held, rude %d times\n", open, pics, bitses, held, rude); return ok; }
+}
+static void direct ()
+{
+	using namespace nvlike; Stage s; if (!s.start (640, 360)) return; Nv::start = (void*)&nvlike::make; std::wstring no; const Pack::Want w {640, 360, 60, 4000000};
+	{
+		auto e = Pack::direct (s.dev.p, w, no); if (!e) { printf ("NVIDIA's way can't be tried here: %s\n", utf8 (no).c_str ()); IS (no.find (L"change") != no.npos || no.find (L"room") != no.npos || no.find (L"drawn on") != no.npos); IS (tidy ()); Nv::start = nullptr; return; }
+		IS (got.frameIntervalP == 1 && !got.rcParams.enableAQ && got.gopLength == 60 && got.rcParams.averageBitRate == 4000000 && gotInit.encodeWidth == 640 && gotInit.frameRateNum == 60);
+		std::vector<Com<ID3D11Texture2D>> two; for (int i = 0; i < 2; i++) two.push_back (painted (s, i)); std::vector<Packet> v; int lost = 0; double behind = 0, longest = 0; const double from = now ();
+		for (int i = 0; i < 300; i++) { while (now () < from + i / 60.0) Sleep (0); if (i == 90) e->key (); const double t = now (); lost += !e->give (two[(size_t)i % 2].p, i); longest = std::max (longest, now () - t); behind = std::max (behind, e->behind ()); for (auto& x : e->take ()) v.push_back (x); } Sleep (500); for (auto& x : e->take ()) v.push_back (x);
+		bool order = true; for (size_t i = 0; i < v.size (); i++) order = order && v[i].at == (int64_t)i * 1500; printf ("NVIDIA's way: %d of 300 lost, %zu came out, up to %d at once, at most %.0f ms behind, handing one over took at most %.1f ms\n", lost, v.size (), most, behind * 1000, longest * 1000);
+		IS (lost == 0 && v.size () == 300 && order && most > 3); IS (!v.empty () && v[0].key && v.size () > 90 && v[90].key && !v[91].key && e->sps.size () > 4 && e->pps.size () > 2 && !e->broken ());
+		for (int i = 300; i < 306; i++) e->give (two[0].p, i); // (and stopping with some still under way)
+	}
+	IS (tidy ()); slow = 8; { auto e = Pack::direct (s.dev.p, w, no); IS (e != nullptr); if (e) { int lost = 0; const auto p = painted (s, 1); const double t = now (); for (int i = 0; i < 40; i++) lost += !e->give (p.p, i); printf ("far too slow: %d of 40 left out, in %.0f ms\n", lost, (now () - t) * 1000); IS (lost >= 26 && !e->broken () && now () - t < 1); } } IS (tidy ()); slow = 1;
+	failAt = 20; { auto e = Pack::direct (s.dev.p, w, no); IS (e != nullptr); if (e) { const auto p = painted (s, 1); for (int i = 0; i < 40; i++) { e->give (p.p, i); Sleep (16); e->take (); } printf ("stopped by the driver: %s\n", utf8 (e->why).c_str ()); IS (e->broken () && !e->why.empty () && e->worked () && !e->give (p.p, 99)); } } failAt = -1; IS (tidy ());
+	for (refuse = 1; refuse < 3; refuse++) { no.clear (); IS (!Pack::direct (s.dev.p, w, no) && !no.empty ()); IS (tidy ()); } refuse = 0; Nv::start = nullptr;
+}
 // Five sounds, each a note of its own: does each come back in its own place?
 static int noteOf (const std::vector<int16_t>& q) { int n = 0; for (size_t i = 1; i < q.size () / 2; i++) n += (q[i * 2] >= 0) != (q[i * 2 - 2] >= 0); return q.empty () ? 0 : (int)std::lround (n * 24000.0 / ((double)q.size () / 2)); }
 static void five (const Shape& like, const std::vector<Packet>& pictures)
@@ -134,5 +178,5 @@ static void engine ()
 int wmain ()
 {
 	setvbuf (stdout, nullptr, _IONBF, 0); CoInitializeEx (nullptr, COINIT_MULTITHREADED); wchar_t t[MAX_PATH]; GetTempPathW (MAX_PATH, t); dir = fs::path (t) / (L"nabbed-tests-" + std::to_wstring (GetTickCount64 ())); std::error_code no; fs::create_directories (dir, no);
-	names (); holding (); making (); keeping (); if (packing ()) { cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
+	names (); holding (); making (); keeping (); if (packing ()) { direct (); cardlike (false); cardlike (true); engine (); } printf ("%d checks, %d not so\n", count, bad); if (const wchar_t* k = _wgetenv (L"NABBED_KEEP")) { fs::create_directories (k, no); for (const auto* f : {L"made.mp4", L"tall.mp4", L"clip.mp4", L"roll.mp4", L"shot.png"}) fs::copy_file (dir / f, fs::path (k) / f, fs::copy_options::overwrite_existing, no); } fs::remove_all (dir, no); return bad ? 1 : 0;
 }
