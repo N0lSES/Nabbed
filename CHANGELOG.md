@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.2.1
 
 - Fixed: the new look came out half finished: another font, no moving titles or background, and a main button you couldn't read.
 
