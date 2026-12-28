@@ -10,23 +10,24 @@
 
 namespace nabbed
 {
-namespace colour { enum : uint32_t { bg = 0x0C0C0C, panel = 0x151514, line = 0x3A3A38, strong = 0x6A6A66, text = 0xE9E9E6, muted = 0x9C9C98, hover = 0x20201F, red = 0xFF2A1F, white = 0xFFFFFF }; }
+namespace colour { enum : uint32_t { bg = 0x292929, panel = 0x141414, line = 0x3C3C3A, strong = 0x4A4A48, text = 0xEBEBE6, muted = 0xBFBFBA, hover = 0x3A3A38, light = 0xE1E1DC, ink = 0x141414, red = 0xFF2A1F, white = 0xFFFFFF }; } // (red is only for drawing with)
 
 struct Ui // one of each, made the first time it's asked for
 {
 	static Ui& get ();
 	Com<ID2D1Factory> d2d; Com<IDWriteFactory> dw; Com<IWICImagingFactory> wic; Com<IDWriteFontCollection> fonts;
-	IDWriteTextFormat* format (bool display, float size, bool bold);
+	IDWriteTextFormat* format (int display, float size, bool bold);
 	ID2D1PathGeometry* path (const wchar_t* d); // an SVG path, for the icons
 private:
 	Ui ();
-	std::map<std::tuple<bool, int, bool>, Com<IDWriteTextFormat>> formats;
+	std::map<std::tuple<int, int, bool>, Com<IDWriteTextFormat>> formats;
 	std::map<std::wstring, Com<ID2D1PathGeometry>> paths;
 };
 
 inline D2D1_RECT_F rect (float x, float y, float w, float h) { return {x, y, x + w, y + h}; }
 inline D2D1_RECT_F rect (const Box& b) { return rect ((float)b.x, (float)b.y, (float)b.w, (float)b.h); }
 inline bool in (const D2D1_RECT_F& r, float x, float y) { return x >= r.left && y >= r.top && x < r.right && y < r.bottom; }
+inline D2D1_RECT_F solid (D2D1_RECT_F r, float s) { r.right -= std::min (28 * s, (r.right - r.left) / 3) * 0.75f; return r; } // where words go on the main button
 enum class Side { left, middle, right };
 
 class Canvas // drawing onto a window or a picture, measured in pixels
@@ -37,9 +38,11 @@ public:
 	Com<ID2D1SolidColorBrush> brush (uint32_t rgb, float a = 1) const;
 	void fill (D2D1_RECT_F, uint32_t rgb, float a = 1) const;
 	void frame (D2D1_RECT_F, uint32_t rgb, float w = 1, float a = 1) const; // inside its edge
-	void text (const std::wstring&, D2D1_RECT_F, float size, uint32_t rgb = colour::text, bool bold = false, Side = Side::left, bool display = false) const;
-	float width (const std::wstring&, float size, bool bold = false, bool display = false) const;
+	void text (const std::wstring&, D2D1_RECT_F, float size, uint32_t rgb = colour::text, bool bold = false, Side = Side::left, int display = 0) const;
+	float width (const std::wstring&, float size, bool bold = false, int display = 0) const;
 	void blend (D2D1_RECT_F, const std::vector<std::pair<uint32_t, float>>& to, bool down) const; // colours and how solid each is, evenly spread
+	void block (D2D1_RECT_F, float s, bool hot) const; // the main button: light, a soft edge, and its right side breaking up
+	void picked (D2D1_RECT_F, float s) const; // the stroke under something that's picked
 	void icon (const wchar_t* d, D2D1_RECT_F, float size, uint32_t rgb) const;
 	Com<ID2D1Bitmap> bitmap (const Image&) const;
 	Com<ID2D1Bitmap> bitmap (const Image&, Box part) const;

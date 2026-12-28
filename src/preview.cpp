@@ -46,7 +46,7 @@ void Preview::draw (HWND v, std::optional<Area> m)
 		d->SetTarget (k.p); d->BeginDraw (); const D2D1_RECT_F all {0, 0, (float)a, (float)b}; d->DrawBitmap (i.bmp.p, &all, 1, D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR, nullptr, nullptr);
 		if (m)
 		{
-			const Canvas c (d); const float z = (float)GetDpiForWindow (v) / 96; const Area& q = *m; const D2D1_RECT_F e {(float)(q.x * a), (float)(q.y * b), (float)((q.x + q.w) * a), (float)((q.y + q.h) * b)}; c.frame (e, colour::red, std::max (1.f, 2 * z)); const float n = 5 * z; for (const float x : {e.left, e.right}) for (const float y : {e.top, e.bottom}) { const float px = std::clamp (x, n, (float)a - n), py = std::clamp (y, n, (float)b - n); const D2D1_RECT_F f {px - n, py - n, px + n, py + n}; c.fill (f, colour::white); c.frame (f, colour::red, 2 * z); }
+			const Canvas c (d); const float z = (float)GetDpiForWindow (v) / 96; const Area& q = *m; const D2D1_RECT_F e {(float)(q.x * a), (float)(q.y * b), (float)((q.x + q.w) * a), (float)((q.y + q.h) * b)}; c.frame (e, colour::text, std::max (1.f, 2 * z)); const float n = 5 * z; for (const float x : {e.left, e.right}) for (const float y : {e.top, e.bottom}) { const float px = std::clamp (x, n, (float)a - n), py = std::clamp (y, n, (float)b - n); const D2D1_RECT_F f {px - n, py - n, px + n, py + n}; c.fill (f, colour::white); c.frame (f, colour::ink, std::max (1.f, z)); }
 		}
 		d->EndDraw (); d->SetTarget (nullptr);
 	}

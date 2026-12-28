@@ -81,7 +81,7 @@ static HRESULT ready (HRESULT hr, ICoreWebView2Controller* c)
 	if (!win) { if (c) c->Close (); return S_OK; }
 	if (FAILED (hr) || !c) { fail (L"The window couldn't be drawn.", hr); return S_OK; }
 	ctl = c; ctl->get_CoreWebView2 (&view);
-	ComPtr<ICoreWebView2Controller2> two; if (SUCCEEDED (ctl.As (&two))) two->put_DefaultBackgroundColor ({255, 12, 12, 12});
+	ComPtr<ICoreWebView2Controller2> two; if (SUCCEEDED (ctl.As (&two))) two->put_DefaultBackgroundColor ({255, 28, 28, 27});
 	ComPtr<ICoreWebView2Settings> s; view->get_Settings (&s); s->put_AreDefaultContextMenusEnabled (FALSE); s->put_IsStatusBarEnabled (FALSE); s->put_IsZoomControlEnabled (FALSE); s->put_AreHostObjectsAllowed (FALSE);
 #ifdef NDEBUG
 	s->put_AreDevToolsEnabled (FALSE);
@@ -142,7 +142,7 @@ void open (Host o, const std::wstring& p)
 	page = p;
 	if (win) { if (IsIconic (win)) ShowWindow (win, SW_RESTORE); ShowWindow (win, SW_SHOW); SetForegroundWindow (win); send ({{"t", "page"}, {"page", utf8 (p)}}); return; }
 	host = std::move (o); const HINSTANCE me = GetModuleHandleW (nullptr);
-	static const ATOM once = [me] { WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbedPages"; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.hbrBackground = CreateSolidBrush (RGB (12, 12, 12)); c.hIcon = LoadIconW (me, MAKEINTRESOURCEW (1)); return RegisterClassExW (&c); } ();
+	static const ATOM once = [me] { WNDCLASSEXW c {}; c.cbSize = sizeof c; c.lpfnWndProc = proc; c.hInstance = me; c.lpszClassName = L"NabbedPages"; c.hCursor = LoadCursorW (nullptr, IDC_ARROW); c.hbrBackground = CreateSolidBrush (RGB (28, 28, 27)); c.hIcon = LoadIconW (me, MAKEINTRESOURCEW (1)); return RegisterClassExW (&c); } ();
 	if (!once) return;
 	win = CreateWindowExW (0, L"NabbedPages", L"Nabbed", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1440, 900, nullptr, nullptr, me, nullptr); if (!win) return;
 	const BOOL dark = TRUE; DwmSetWindowAttribute (win, 20, &dark, sizeof dark);

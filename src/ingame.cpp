@@ -15,11 +15,11 @@ bool Note::show (const Spot& p)
 void Note::paint (Canvas& c)
 {
 	const float w = 380 * s, h = 82 * s; const auto all = rect (0, 0, w, h); c.fill (all, colour::bg); float x = 16 * s; if (look) { if (!shown) shown = c.bitmap (look); const float iw = 128 * s, is = (float)look.w / (float)look.h, ww = std::max (iw, h * is), hh = ww / is; const auto to = rect ((iw - ww) / 2, (h - hh) / 2, ww, hh), in_ = rect (0, 0, iw, h); if (shown) { c.rt->PushAxisAlignedClip (&in_, D2D1_ANTIALIAS_MODE_ALIASED); c.rt->DrawBitmap (shown.p, &to, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, nullptr); c.rt->PopAxisAlignedClip (); } x += iw; }
-	c.text (head, {x, 14 * s, w - 12 * s, 40 * s}, 15 * s, colour::text, true); c.text (text, {x, 42 * s, w - 10 * s, 64 * s}, 12 * s, 0xB4B4B0); c.frame (all, colour::strong, std::max (1.f, std::floor (s))); c.fill (rect (w - 4 * s, 0, 4 * s, h), colour::red);
+	c.text (head, {x, 14 * s, w - 12 * s, 40 * s}, 15 * s, colour::text, true); c.text (text, {x, 42 * s, w - 10 * s, 64 * s}, 12 * s, colour::muted); c.frame (all, colour::strong, std::max (1.f, std::floor (s))); c.fill (rect (w - 4 * s, 0, 4 * s, h), colour::text);
 }
 bool Note::message (UINT m, WPARAM, LPARAM, LRESULT& r) { r = 0; if (m == WM_MOUSEACTIVATE) { r = MA_NOACTIVATE; return true; } if (m == WM_TIMER) { close (); return true; } return false; }
 bool Dot::show (const Spot& p) { s = p.scale; Box b = size (); b.x = p.box.x + (int)(24 * s); b.y = p.box.y + (int)(24 * s); if (!create (L"Nabbed is recording", b, OVER | WS_EX_TRANSPARENT | WS_EX_LAYERED)) return false; SetLayeredWindowAttributes (hwnd, 0, 220, LWA_ALPHA); leaveOut (hwnd); drawNow (); ShowWindow (hwnd, SW_SHOWNOACTIVATE); return true; }
-void Dot::paint (Canvas& c) { const float w = 128 * s, h = 34 * s; c.fill (rect (0, 0, w, h), colour::bg); const D2D1_ELLIPSE e {{18 * s, h / 2}, 5.5f * s, 5.5f * s}; c.rt->FillEllipse (&e, c.brush (colour::red).p); c.text (text, {34 * s, 0, w - 8 * s, h}, 13 * s, colour::text, true); }
+void Dot::paint (Canvas& c) { const float w = 128 * s, h = 34 * s; c.fill (rect (0, 0, w, h), colour::bg); const D2D1_ELLIPSE e {{18 * s, h / 2}, 5.5f * s, 5.5f * s}; c.rt->FillEllipse (&e, c.brush (colour::text).p); c.text (text, {34 * s, 0, w - 8 * s, h}, 13 * s, colour::text, true); }
 bool Dot::message (UINT m, WPARAM, LPARAM, LRESULT& r) { if (m == WM_MOUSEACTIVATE) { r = MA_NOACTIVATE; return true; } return false; }
 bool Menu::show (const Spot& p, bool c)
 {
@@ -31,8 +31,8 @@ void Menu::enter () { if (at < rows.size ()) { const auto go = rows[at].go; clos
 void Menu::moved () { const float y = (my - 52 * s) / (48 * s); if (y >= 0 && (size_t)y < rows.size ()) at = (size_t)y; }
 void Menu::paint (Canvas& c)
 {
-	const auto z = size (); const float w = (float)z.w, h = (float)z.h; const auto all = rect (0, 0, w, h); c.fill (all, colour::bg); c.text (L"NABBED", {18 * s, 0, w / 2, 52 * s}, 15 * s, colour::text, false, Side::left, true); c.text (hint, {w / 3, 0, w - 18 * s, 52 * s}, 12 * s, 0xB4B4B0, false, Side::right); c.fill (rect (0, 52 * s - 1, w, 1), colour::line);
-	for (size_t i = 0; i < rows.size (); i++) { const auto r = rect (0, (52 + 48 * (float)i) * s, w, 48 * s); if (i == at) c.fill (r, colour::red); else c.fill (rect (0, r.bottom - 1, w, 1), 0x2A2A28); c.text (rows[i].name, {18 * s, r.top, w * 0.7f, r.bottom}, 13 * s, i == at ? colour::bg : colour::text, true); c.text (rows[i].keys, {w * 0.5f, r.top, w - 18 * s, r.bottom}, 12 * s, i == at ? colour::bg : colour::text, false, Side::right); hit (r, [this, i] { at = i; enter (); }); } c.frame (all, colour::strong, std::max (1.f, std::floor (s)));
+	const auto z = size (); const float w = (float)z.w, h = (float)z.h; const auto all = rect (0, 0, w, h); c.fill (all, colour::bg); c.text (L"Nabbed", {18 * s, 0, w / 2, 52 * s}, 15 * s, colour::text, true, Side::left, 1); c.text (hint, {w / 3, 0, w - 18 * s, 52 * s}, 12 * s, colour::muted, false, Side::right); c.fill (rect (0, 52 * s - 1, w, 1), colour::line);
+	for (size_t i = 0; i < rows.size (); i++) { const auto r = rect (0, (52 + 48 * (float)i) * s, w, 48 * s); if (i == at) c.block (r, s, false); else c.fill (rect (0, r.bottom - 1, w, 1), colour::line); c.text (rows[i].name, {18 * s, r.top, w * 0.7f, r.bottom}, 13 * s, i == at ? colour::ink : colour::text, true); c.text (rows[i].keys, {w * 0.5f, r.top, w - (i == at ? 34 : 18) * s, r.bottom}, 12 * s, i == at ? colour::ink : colour::text, false, Side::right); hit (r, [this, i] { at = i; enter (); }); } c.frame (all, colour::strong, std::max (1.f, std::floor (s)));
 }
 bool Menu::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
 {

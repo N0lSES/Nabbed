@@ -126,7 +126,7 @@ void Stage::draw (const Game& game, bool pointer)
 		else if (s.kind == "music")
 		{
 			const Playing p = song.get (t); places[s.id] = box; if (!p.on) continue; const auto r = px (box); const float hh = r.bottom - r.top, f = std::floor (hh * 0.27f), pad = hh * 0.24f, want = std::max (c.width (p.title, f, true), c.width (p.artist, f)) + pad * 3, right = std::min (r.right, r.left + want);
-			c.fill ({r.left, r.top, right, r.bottom}, colour::bg, 0.9f); c.fill (rect (r.left + pad, r.top + pad, std::max (2.f, hh * 0.06f), hh - pad * 2), colour::red); c.text (p.title, {r.left + pad * 2, r.top + hh * 0.14f, right - pad / 2, r.top + hh * 0.5f}, f, colour::text, true); c.text (p.artist, {r.left + pad * 2, r.top + hh * 0.5f, right - pad / 2, r.top + hh * 0.86f}, f, 0xB4B4B0); empty = false;
+			c.fill ({r.left, r.top, right, r.bottom}, colour::bg, 0.9f); c.fill (rect (r.left + pad, r.top + pad, std::max (2.f, hh * 0.06f), hh - pad * 2), colour::text); c.text (p.title, {r.left + pad * 2, r.top + hh * 0.14f, right - pad / 2, r.top + hh * 0.5f}, f, colour::text, true); c.text (p.artist, {r.left + pad * 2, r.top + hh * 0.5f, right - pad / 2, r.top + hh * 0.86f}, f, colour::muted); empty = false;
 		}
 		else places[s.id] = box;
 	}

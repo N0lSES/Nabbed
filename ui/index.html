@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <title>Nabbed</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="look.css">
 </head>
 <body>
 <main id="main">
 	<header class="low">
-		<h1>NABBED</h1>
+		<h1>Nabbed</h1>
 		<span id="watching" class="quiet"></span>
 		<span class="space"></span>
 		<button data-go="clips">Your clips</button>
@@ -18,7 +19,7 @@
 		<section id="live"><div id="hole"></div></section>
 		<aside id="latest"><h2>Just nabbed</h2><div id="newest"></div><span class="space"></span><p class="quiet" id="newhelp"></p></aside>
 		<div id="adding" hidden>
-			<header class="low"><h1>ADD A SOURCE</h1><span class="space"></span><button id="addshut">Close</button></header>
+			<header class="low"><h1>Add a source</h1><span class="space"></span><button id="addshut">Close</button></header>
 			<div class="split"><nav id="kinds"></nav><section id="picks"><h2 id="kindname"></h2><p id="kindabout"></p><div id="options"></div></section></div>
 		</div>
 	</div>
@@ -42,7 +43,7 @@
 </main>
 <main id="clips" hidden>
 	<header>
-		<h1>YOUR CLIPS</h1>
+		<h1>Your clips</h1>
 		<input id="find" type="search" aria-label="Search your clips" placeholder="Search by game, name or day…" spellcheck="false">
 		<button data-go="main">Back to Nabbed</button>
 	</header>
@@ -53,14 +54,14 @@
 			<img id="big" alt="">
 			<input id="name" aria-label="Name of this clip" maxlength="80" spellcheck="false">
 			<dl id="facts"></dl>
-			<button id="trim" class="red tall">TRIM</button>
+			<button id="trim" class="red tall">Trim</button>
 			<div class="two"><button data-do="copy">Copy</button><button data-do="friend">Send to a friend</button><button data-do="show">Show in folder</button><button data-do="bin">Recycle bin</button></div>
 		</aside>
 	</div>
 </main>
 <main id="trimmer" hidden>
 	<header>
-		<h1>TRIM</h1><span id="cliptitle" class="quiet"></span><span class="space"></span>
+		<h1>Trim</h1><span id="cliptitle" class="quiet"></span><span class="space"></span>
 		<button id="nabbit">Trim in Nabbit</button>
 		<button data-go="clips">Back to your clips</button>
 	</header>
@@ -79,13 +80,13 @@
 			<span class="space"></span>
 			<p id="about" class="quiet"></p>
 			<div id="progress" hidden><div class="meter"><i></i></div><button id="unmake">Stop</button></div>
-			<button id="clipcopy" class="red tall">COPY</button>
+			<button id="clipcopy" class="red tall">Copy</button>
 			<div id="cliprow" class="two"><button id="clipsave">Save</button><button id="clipfriend">Send to a friend</button></div>
 		</aside>
 	</div>
 </main>
 <main id="settings" hidden>
-	<header><h1>SETTINGS</h1><span class="space"></span><button data-go="main">Back to Nabbed</button></header>
+	<header><h1>Settings</h1><span class="space"></span><button data-go="main">Back to Nabbed</button></header>
 	<div class="settings">
 		<div>
 			<h2>Shortcuts</h2><div id="keys"></div>
@@ -107,5 +108,6 @@
 <div id="menu" role="menu" hidden></div>
 <div id="bar" role="status" hidden><span></span><button id="undo">Undo</button></div>
 <script src="app.js"></script>
+<script src="look.js"></script>
 </body>
 </html>
