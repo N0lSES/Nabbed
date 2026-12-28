@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Fixed: the new look came out half finished: another font, no moving titles or background, and a main button you couldn't read.
+
 ## 0.2.0
 
 A new look, the same one as Nabbit's.

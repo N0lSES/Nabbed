@@ -67,7 +67,7 @@ static HRESULT serve (ICoreWebView2WebResourceRequestedEventArgs* a)
 		type = x == L".html" ? L"text/html; charset=utf-8" : x == L".css" ? L"text/css; charset=utf-8" : x == L".js" ? L"text/javascript; charset=utf-8" : L"font/ttf";
 	}
 	if (!body) env->CreateWebResourceResponse (nullptr, 404, L"Not found", L"", &reply);
-	else env->CreateWebResourceResponse (body.Get (), 200, L"OK", (L"Content-Type: " + type + L"\nCache-Control: no-store\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.nabbit; media-src https://*.nabbit; font-src 'self'").c_str (), &reply);
+	else env->CreateWebResourceResponse (body.Get (), 200, L"OK", (L"Content-Type: " + type + L"\nCache-Control: no-store\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.nabbit; media-src https://*.nabbit; font-src 'self' data:").c_str (), &reply);
 	return a->put_Response (reply.Get ());
 }
 static std::vector<Step> steps;

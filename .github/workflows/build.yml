@@ -14,6 +14,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: The page's own font and pictures are allowed
+        shell: pwsh
+        run: | # (they're data: links in ui/. Blocked, the window opens with another font and an empty main button)
+          $rule = (Select-String -Path src/web.cpp -Pattern "Content-Security-Policy: ([^""]+)").Matches[0].Groups[1].Value
+          foreach ($kind in 'font-src', 'img-src') { if ($rule -notmatch "$kind [^;]*data:") { throw "$kind doesn't allow data: in src/web.cpp" } }
       - run: cmake -B build -A x64
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --verbose
