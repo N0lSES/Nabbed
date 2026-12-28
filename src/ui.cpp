@@ -76,8 +76,8 @@ void Canvas::block (D2D1_RECT_F r, float s, bool hot) const
 }
 void Canvas::picked (D2D1_RECT_F r, float s) const
 {
-	const float p = std::max (1.f, std::round (2 * s)); const int w = (int)std::min ((r.right - r.left - 12 * s) / p, 32.f), tail = std::min (8, w / 3); if (w < 4) return; const auto b = brush (colour::text); if (!b) return;
-	const float x0 = std::round ((r.left + r.right - (float)w * p) / 2), y0 = std::round (r.bottom - 3 * p - 2 * s); fill (r, colour::text, 0.08f);
+	const float p = std::max (1.f, std::round (2 * s)); const int w = (int)((r.right - r.left - (r.right - r.left > 56 * s ? 24 : 14) * s) / p), tail = w > 80 ? w / 6 : std::min (8, w / 3); if (w < 4) return; const auto b = brush (colour::text); if (!b) return;
+	const float x0 = std::round ((r.left + r.right - (float)w * p) / 2), y0 = std::round (r.bottom - 3 * p - 2 * s);
 	const auto put = [&] (int x, int y, int n) { const D2D1_RECT_F q {x0 + (float)x * p, y0 + (float)y * p, x0 + (float)(x + n) * p, y0 + (float)(y + 1) * p}; rt->FillRectangle (&q, b.p); };
 	for (int y = 0; y < 3; y++) { put (y == 0 ? 1 : 0, y, w - tail - (y == 0 ? 1 : 0)); for (int x = w - tail; x < w; x++) if ((float)BAYER[y & 7][x & 7] / 64 < 1 - ((float)(x - w + tail) + 0.5f) / (float)tail) put (x, y, 1); }
 }

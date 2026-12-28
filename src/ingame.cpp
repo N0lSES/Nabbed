@@ -31,8 +31,8 @@ void Menu::enter () { if (at < rows.size ()) { const auto go = rows[at].go; clos
 void Menu::moved () { const float y = (my - 52 * s) / (48 * s); if (y >= 0 && (size_t)y < rows.size ()) at = (size_t)y; }
 void Menu::paint (Canvas& c)
 {
-	const auto z = size (); const float w = (float)z.w, h = (float)z.h; const auto all = rect (0, 0, w, h); c.fill (all, colour::bg); c.text (L"Nabbed", {18 * s, 0, w / 2, 52 * s}, 15 * s, colour::text, true, Side::left, 1); c.text (hint, {w / 3, 0, w - 18 * s, 52 * s}, 12 * s, colour::muted, false, Side::right); c.fill (rect (0, 52 * s - 1, w, 1), colour::line);
-	for (size_t i = 0; i < rows.size (); i++) { const auto r = rect (0, (52 + 48 * (float)i) * s, w, 48 * s); if (i == at) c.block (r, s, false); else c.fill (rect (0, r.bottom - 1, w, 1), colour::line); c.text (rows[i].name, {18 * s, r.top, w * 0.7f, r.bottom}, 13 * s, i == at ? colour::ink : colour::text, true); c.text (rows[i].keys, {w * 0.5f, r.top, w - (i == at ? 34 : 18) * s, r.bottom}, 12 * s, i == at ? colour::ink : colour::text, false, Side::right); hit (r, [this, i] { at = i; enter (); }); } c.frame (all, colour::strong, std::max (1.f, std::floor (s)));
+	const auto z = size (); const float w = (float)z.w, h = (float)z.h; const auto all = rect (0, 0, w, h); c.fill (all, colour::bg); c.title (titles::nabbed, 18 * s, 26 * s, s); c.text (hint, {w / 3, 0, w - 18 * s, 52 * s}, 12 * s, colour::muted, false, Side::right); c.fill (rect (0, 52 * s - 1, w, 1), colour::line);
+	for (size_t i = 0; i < rows.size (); i++) { const auto r = rect (0, (52 + 48 * (float)i) * s, w, 48 * s); if (i) c.fill (rect (0, r.top, w, 1), colour::line); if (i == at) c.picked ({18 * s - 12 * s, r.top, w - 6 * s, r.bottom}, s); c.text (rows[i].name, {18 * s, r.top, w * 0.7f, r.bottom}, 13 * s, colour::text, true); c.text (rows[i].keys, {w * 0.5f, r.top, w - 18 * s, r.bottom}, 12 * s, i == at ? colour::text : colour::muted, false, Side::right); hit (r, [this, i] { at = i; enter (); }); } c.frame (all, colour::strong, std::max (1.f, std::floor (s)));
 }
 bool Menu::message (UINT m, WPARAM w, LPARAM, LRESULT& r)
 {

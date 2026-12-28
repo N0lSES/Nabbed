@@ -39,7 +39,7 @@ static bool blank ()
 {
 	RECT r {}; GetClientRect (win, &r); const int w = r.right, h = r.bottom; if (w < 50 || h < 50) return false; RECT v {}; if (const HWND x = FindWindowExW (win, nullptr, L"NabbedView", nullptr); x && IsWindowVisible (x)) { GetWindowRect (x, &v); MapWindowPoints (nullptr, win, (POINT*)&v, 2); }
 	const HDC s = GetDC (win), d = CreateCompatibleDC (s); BITMAPINFO b {}; b.bmiHeader = {sizeof (BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB}; void* p = nullptr; const HBITMAP m = CreateDIBSection (d, &b, DIB_RGB_COLORS, &p, nullptr, 0); if (!m) { DeleteDC (d); ReleaseDC (win, s); return false; } const HGDIOBJ o = SelectObject (d, m); const bool got = PrintWindow (win, d, 3 /* the inside, whoever drew it */); GdiFlush ();
-	int other = 0, seen = 0; for (int y = 0; got && y < h; y++) for (int x = 0; x < w; x++) { if (x >= v.left && x < v.right && y >= v.top && y < v.bottom) continue; seen++; other += (((const uint32_t*)p)[(size_t)y * (size_t)w + (size_t)x] & 0xFFFFFF) != 0x0C0C0C; } SelectObject (d, o); DeleteObject (m); DeleteDC (d); ReleaseDC (win, s); return got && seen > 2000 && other < 200;
+	int other = 0, seen = 0; for (int y = 0; got && y < h; y++) for (int x = 0; x < w; x++) { if (x >= v.left && x < v.right && y >= v.top && y < v.bottom) continue; seen++; other += (((const uint32_t*)p)[(size_t)y * (size_t)w + (size_t)x] & 0xFFFFFF) != 0x1C1C1B; } SelectObject (d, o); DeleteObject (m); DeleteDC (d); ReleaseDC (win, s); return got && seen > 2000 && other < 200;
 }
 static void check ()
 {

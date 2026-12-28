@@ -2,6 +2,7 @@
 #pragma once
 #include "base.h"
 #include "image.h"
+#include "titles.h"
 #include <d2d1.h>
 #include <dwrite.h>
 #include <dwrite_3.h>
@@ -42,6 +43,7 @@ public:
 	float width (const std::wstring&, float size, bool bold = false, int display = 0) const;
 	void blend (D2D1_RECT_F, const std::vector<std::pair<uint32_t, float>>& to, bool down) const; // colours and how solid each is, evenly spread
 	void block (D2D1_RECT_F, float s, bool hot) const; // the main button: light, a soft edge, and its right side breaking up
+	template <size_t N> void title (const char* const (&rows)[N], float x, float middle, float s) const { const float p = std::max (1.f, std::round (2 * s)); x = std::round (x); const float y = std::round (middle - (float)N * p / 2); const auto b = brush (colour::text); if (b) for (size_t j = 0; j < N; j++) for (size_t i = 0; rows[j][i]; i++) if (rows[j][i] == '#') { const D2D1_RECT_F q {x + (float)i * p, y + (float)j * p, x + (float)(i + 1) * p, y + (float)(j + 1) * p}; rt->FillRectangle (&q, b.p); } }
 	void picked (D2D1_RECT_F, float s) const; // the stroke under something that's picked
 	void icon (const wchar_t* d, D2D1_RECT_F, float size, uint32_t rgb) const;
 	Com<ID2D1Bitmap> bitmap (const Image&) const;
