@@ -15,22 +15,21 @@ Ui::Ui ()
 	Com<IDWriteFactory5> five; Com<IDWriteInMemoryFontFileLoader> loader; Com<IDWriteFontSetBuilder1> build; Com<IDWriteFontSet> set; Com<IDWriteFontCollection1> all;
 	if (FAILED (dw.as (five)) || FAILED (five->CreateInMemoryFontFileLoader (loader.put ())) || FAILED (five->RegisterFontFileLoader (loader.p)) || FAILED (five->CreateFontSetBuilder (build.put ()))) return;
 	int n = 0;
-	for (const wchar_t* f : {L"SpaceMono-Regular.ttf", L"SpaceMono-Bold.ttf", L"Michroma-Regular.ttf", L"IBMVGA-Nabbit.ttf"})
+	for (const wchar_t* f : {L"SpaceMono-Regular.ttf", L"SpaceMono-Bold.ttf", L"Michroma-Regular.ttf"})
 	{
 		const HRSRC r = FindResourceW (nullptr, f, RT_RCDATA); if (!r) return;
 		Com<IDWriteFontFile> file;
 		if (SUCCEEDED (loader->CreateInMemoryFontFileReference (five.p, LockResource (LoadResource (nullptr, r)), SizeofResource (nullptr, r), nullptr, file.put ())) && SUCCEEDED (build->AddFontFile (file.p))) n++;
 	}
-	if (n == 4 && SUCCEEDED (build->CreateFontSet (set.put ())) && SUCCEEDED (five->CreateFontCollectionFromFontSet (set.p, all.put ()))) all.as (fonts);
+	if (n == 3 && SUCCEEDED (build->CreateFontSet (set.put ())) && SUCCEEDED (five->CreateFontCollectionFromFontSet (set.p, all.put ()))) all.as (fonts);
 }
 IDWriteTextFormat* Ui::format (int display, float size, bool bold) // display: 1 titles, 2 the letters drawn on a shot
 {
-	// (made of 16 lines: sharp at 16, 32, 48... so a size near one of those becomes it)
-	if (!display) { size *= 1.28f; const float whole = std::max (16.f, std::round (size / 16) * 16); size = std::abs (size - whole) <= whole * 0.16f ? whole : std::round (size); bold = false; }
+	if (!display) { size *= 1.15f; bold = false; } // (the interface: Windows' own font, in its normal weight)
 	auto& f = formats[{display, (int)std::lround (size * 8), bold}];
 	if (!f)
 	{
-		dw->CreateTextFormat (fonts ? (display == 1 ? L"Michroma" : display ? L"Space Mono" : L"Nabbit VGA") : L"Consolas", fonts.p, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put ());
+		dw->CreateTextFormat (!display ? L"Segoe UI" : fonts ? (display == 1 ? L"Michroma" : L"Space Mono") : L"Consolas", display ? fonts.p : nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", f.put ());
 		if (f) { f->SetWordWrapping (DWRITE_WORD_WRAPPING_NO_WRAP); f->SetParagraphAlignment (DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
 	}
 	return f.p;
@@ -63,23 +62,14 @@ ID2D1PathGeometry* Ui::path (const wchar_t* d)
 	return g.p;
 }
 
-static constexpr int BAYER[8][8] = {{0, 32, 8, 40, 2, 34, 10, 42}, {48, 16, 56, 24, 50, 18, 58, 26}, {12, 44, 4, 36, 14, 46, 6, 38}, {60, 28, 52, 20, 62, 30, 54, 22}, {3, 35, 11, 43, 1, 33, 9, 41}, {51, 19, 59, 27, 49, 17, 57, 25}, {15, 47, 7, 39, 13, 45, 5, 37}, {63, 31, 55, 23, 61, 29, 53, 21}};
-void Canvas::block (D2D1_RECT_F r, float s, bool hot) const
+void Canvas::button (D2D1_RECT_F r, float s, Key k) const
 {
-	const float p = std::max (1.f, std::round (2 * s)); const int w = (int)((r.right - r.left) / p), h = (int)((r.bottom - r.top) / p), edge = std::min (14, w / 3); if (w < 4 || h < 4) return;
-	const auto body = brush (hot ? colour::text : colour::light), light = brush (colour::white), dark = brush (0xB4B4AF); if (!body || !light || !dark) return;
-	const auto cell = [&] (int x, int y, int n, ID2D1Brush* b) { const D2D1_RECT_F q {r.left + (float)x * p, r.top + (float)y * p, r.left + (float)(x + n) * p, std::min (r.bottom, r.top + (float)(y + 1) * p)}; rt->FillRectangle (&q, b); };
-	const D2D1_RECT_F all {r.left, r.top, r.left + (float)(w - edge) * p, r.bottom}; rt->FillRectangle (&all, body.p);
-	for (int y = 0; y < h; y++) for (int x = w - edge; x < w; x++) if ((float)BAYER[y & 7][x & 7] / 64 < 1 - ((float)(x - w + edge) + 0.5f) / (float)edge) cell (x, y, 1, body.p);
-	for (int k = 0; k < 2; k++) for (int x = 0; x < w - edge; x++) { if (BAYER[k][x & 7] < 40 - k * 24) cell (x, k, 1, light.p); if (BAYER[k][x & 7] < 40 - k * 24) cell (x, h - 1 - k, 1, dark.p); }
-	for (int k = 0; k < 2; k++) for (int y = 0; y < h; y++) if (BAYER[y & 7][k] < 40 - k * 24) cell (k, y, 1, light.p);
+	const float gap = std::max (1.f, std::round (s)); const D2D1_ROUNDED_RECT q {{r.left + gap, r.top + gap, r.right - gap, r.bottom - gap}, 4 * s, 4 * s}; if (q.rect.right <= q.rect.left || q.rect.bottom <= q.rect.top) return;
+	if (const auto b = brush (k == Key::on ? colour::on : k == Key::hot ? colour::hot : k == Key::off ? 0x2C2C2Cu : (uint32_t)colour::button)) rt->FillRoundedRectangle (&q, b.p);
 }
-void Canvas::picked (D2D1_RECT_F r, float s) const
+void Canvas::slider (D2D1_RECT_F r, float t, float s) const
 {
-	const float p = std::max (1.f, std::round (2 * s)); const int w = (int)((r.right - r.left - (r.right - r.left > 56 * s ? 24 : 14) * s) / p), tail = w > 80 ? w / 6 : std::min (8, w / 3); if (w < 4) return; const auto b = brush (colour::text); if (!b) return;
-	const float x0 = std::round ((r.left + r.right - (float)w * p) / 2), y0 = std::round (r.bottom - 3 * p - 2 * s);
-	const auto put = [&] (int x, int y, int n) { const D2D1_RECT_F q {x0 + (float)x * p, y0 + (float)y * p, x0 + (float)(x + n) * p, y0 + (float)(y + 1) * p}; rt->FillRectangle (&q, b.p); };
-	for (int y = 0; y < 3; y++) { put (y == 0 ? 1 : 0, y, w - tail - (y == 0 ? 1 : 0)); for (int x = w - tail; x < w; x++) if ((float)BAYER[y & 7][x & 7] / 64 < 1 - ((float)(x - w + tail) + 0.5f) / (float)tail) put (x, y, 1); }
+	const float y = std::round ((r.top + r.bottom) / 2), x = std::round (r.left + (r.right - r.left) * t); fill ({r.left, y - s, r.right, y + s}, 0x808080); fill ({x - 5 * s, y - 8 * s, x + 5 * s, y + 8 * s}, colour::handle);
 }
 Com<ID2D1SolidColorBrush> Canvas::brush (uint32_t c, float a) const
 {

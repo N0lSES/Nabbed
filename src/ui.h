@@ -11,7 +11,7 @@
 
 namespace nabbed
 {
-namespace colour { enum : uint32_t { bg = 0x292929, panel = 0x141414, line = 0x3C3C3A, strong = 0x4A4A48, text = 0xEBEBE6, muted = 0xBFBFBA, hover = 0x3A3A38, light = 0xE1E1DC, ink = 0x141414, red = 0xFF2A1F, white = 0xFFFFFF }; } // (red is only for drawing with)
+namespace colour { enum : uint32_t { bg = 0x1C1C1C, panel = 0x111111, line = 0x3C3C3C, strong = 0x4A4A4A, text = 0xFFFFFF, muted = 0xB0B0B0, hover = 0x3A3A3A, button = 0x434343, hot = 0x565656, on = 0x7A7A7A, row = 0x4C4C4C, handle = 0xD0D0D0, ink = 0x000000, red = 0xFF0000, white = 0xFFFFFF }; } // (grays with no tint, and any colour at full strength)
 
 struct Ui // one of each, made the first time it's asked for
 {
@@ -28,7 +28,6 @@ private:
 inline D2D1_RECT_F rect (float x, float y, float w, float h) { return {x, y, x + w, y + h}; }
 inline D2D1_RECT_F rect (const Box& b) { return rect ((float)b.x, (float)b.y, (float)b.w, (float)b.h); }
 inline bool in (const D2D1_RECT_F& r, float x, float y) { return x >= r.left && y >= r.top && x < r.right && y < r.bottom; }
-inline D2D1_RECT_F solid (D2D1_RECT_F r, float s) { r.right -= std::min (28 * s, (r.right - r.left) / 3) * 0.75f; return r; } // where words go on the main button
 enum class Side { left, middle, right };
 
 class Canvas // drawing onto a window or a picture, measured in pixels
@@ -42,9 +41,10 @@ public:
 	void text (const std::wstring&, D2D1_RECT_F, float size, uint32_t rgb = colour::text, bool bold = false, Side = Side::left, int display = 0) const;
 	float width (const std::wstring&, float size, bool bold = false, int display = 0) const;
 	void blend (D2D1_RECT_F, const std::vector<std::pair<uint32_t, float>>& to, bool down) const; // colours and how solid each is, evenly spread
-	void block (D2D1_RECT_F, float s, bool hot) const; // the main button: light, a soft edge, and its right side breaking up
+	enum class Key { plain, hot, on, off };
+	void button (D2D1_RECT_F, float s, Key) const; // a plain gray box, a little rounded, with a gap round it. Its words go on top
+	void slider (D2D1_RECT_F, float t, float s) const; // a line and a handle, t from 0 to 1
 	template <size_t N> void title (const char* const (&rows)[N], float x, float middle, float s) const { const float p = std::max (1.f, std::round (2 * s)); x = std::round (x); const float y = std::round (middle - (float)N * p / 2); const auto b = brush (colour::text); if (b) for (size_t j = 0; j < N; j++) for (size_t i = 0; rows[j][i]; i++) if (rows[j][i] == '#') { const D2D1_RECT_F q {x + (float)i * p, y + (float)j * p, x + (float)(i + 1) * p, y + (float)(j + 1) * p}; rt->FillRectangle (&q, b.p); } }
-	void picked (D2D1_RECT_F, float s) const; // the stroke under something that's picked
 	void icon (const wchar_t* d, D2D1_RECT_F, float size, uint32_t rgb) const;
 	Com<ID2D1Bitmap> bitmap (const Image&) const;
 	Com<ID2D1Bitmap> bitmap (const Image&, Box part) const;

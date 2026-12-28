@@ -2,7 +2,13 @@
 
 ## Next
 
-- Nothing in the window moves by itself any more: no points and lines at the mouse, no light under it, still titles and buttons.
+A plainer look that's easier to read.
+
+- Ordinary flat gray buttons, and Windows' own font everywhere.
+- No more grainy background, and nothing in the window moves by itself: no points and lines at the mouse, no light under it, still titles.
+- Grays are plain gray now, without the warm tint, and colors are full strength: the sound meters go from gray to yellow to red, and a pure red square means it's recording.
+- The menu over your game and its notes match.
+- In a small window all four sounds fit again.
 
 ## 0.2.1
 
