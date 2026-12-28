@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.3.0
 
 A plainer look that's easier to read.
 
