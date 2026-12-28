@@ -58,13 +58,23 @@
 
 	// ---------- Behind the page ----------
 	const back = add('canvas', 'k-back'), dust = new Image(); document.body.prepend(back);
+	// The grunge picture has edges. Each piece runs into the next through a band of scattered dots, and every other row starts elsewhere.
+	function grime(W, H) {
+		const w = dust.width, h = dust.height, B = 88, X = w - B, Y = h - B, t = canvas(w, h).getContext('2d', { willReadFrequently: true }), out = new Uint8Array(W * H); t.drawImage(dust, 0, 0); const a = t.getImageData(0, 0, w, h).data;
+		const chance = (x, y) => { const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return n - Math.floor(n); };
+		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+		  const c = chance(x, y); let r = Math.floor(y / Y), v = y - r * Y; if (r && v < B && c > v / B) { r--; v += Y; }
+		  let u = x + (r % 3) * 184, k = Math.floor(u / X); u -= k * X; if (k && u < B && chance(y, x) > u / B) u += X;
+		  out[i] = a[(v * w + u) * 4 + 3];
+		}
+		return out;
+	}
 	async function paintBack() {
 		const W = Math.ceil(innerWidth / 2), H = Math.ceil(innerHeight / 2), p = PICS[NAME], big = new Image(); big.src = `data:image/png;base64,${p[1]}`; dust.src ||= getComputedStyle(root).getPropertyValue('--grunge').trim().slice(5, -2);
 		try { await dust.decode(); await big.decode(); } catch { return; }
-		const g = canvas(W, H).getContext('2d'), n = canvas(W, H).getContext('2d'), d = canvas(W, H).getContext('2d'), S = 1.44; g.drawImage(big, 8, H - big.height * S - 4, big.width * S, big.height * S); n.filter = 'blur(9px)'; n.drawImage(g.canvas, 0, 0); n.drawImage(g.canvas, 0, 0);
-		for (let y = 0; y < H; y += dust.height) for (let x = 0; x < W; x += dust.width) d.drawImage(dust, x, y);
-		const word = g.getImageData(0, 0, W, H).data, near = n.getImageData(0, 0, W, H).data, im = d.getImageData(0, 0, W, H), o = im.data;
-		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const a = word[i + 3] > 128 ? (at(x, y) < .55 ? 23 : 0) : o[i + 3] && near[i + 3] / 255 * .9 < at(x, y) ? 26 : 0; o[i] = INK[0]; o[i + 1] = INK[1]; o[i + 2] = INK[2]; o[i + 3] = a; }
+		const g = canvas(W, H).getContext('2d'), n = canvas(W, H).getContext('2d'), S = 1.44; g.drawImage(big, 8, H - big.height * S - 4, big.width * S, big.height * S); n.filter = 'blur(9px)'; n.drawImage(g.canvas, 0, 0); n.drawImage(g.canvas, 0, 0);
+		const word = g.getImageData(0, 0, W, H).data, near = n.getImageData(0, 0, W, H).data, dirt = grime(W, H), im = g.createImageData(W, H), o = im.data;
+		for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) { const a = word[i + 3] > 128 ? (at(x, y) < .55 ? 23 : 0) : dirt[i >> 2] && near[i + 3] / 255 * .9 < at(x, y) ? 26 : 0; o[i] = INK[0]; o[i + 1] = INK[1]; o[i + 2] = INK[2]; o[i + 3] = a; }
 		back.width = W; back.height = H; back.getContext('2d').putImageData(im, 0, 0);
 	}
 	let later = 0; addEventListener('resize', () => { clearTimeout(later); later = setTimeout(paintBack, 120); }); paintBack();
