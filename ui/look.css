@@ -7,19 +7,15 @@
 body { background: var(--page); font: 16px/20px 'IBM VGA', 'IBM Plex Mono', Consolas, monospace; }
 :where(body *:not(svg, svg *, h1, .k-titled)) { font-family: 'IBM VGA', 'IBM Plex Mono', Consolas, monospace !important; font-size: 16px !important; font-weight: 400 !important; letter-spacing: 0 !important; text-transform: none !important; }
 :where(body *:not(svg, svg *)) { border-color: var(--line) !important; }
-.k-back, .k-net { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; image-rendering: pixelated; }
-.k-lamp { position: fixed; left: 0; top: 0; width: 176px; height: 176px; z-index: 40; pointer-events: none; visibility: hidden; opacity: .08; image-rendering: pixelated; }
+.k-back { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; image-rendering: pixelated; }
 h1 { font: 700 26px/32px 'Sui Generis', 'Segoe UI', sans-serif; } .k-titled { position: relative; color: transparent; white-space: nowrap; flex: none; } .k-head { position: absolute; left: -8px; top: 50%; transform: translateY(-50%); image-rendering: pixelated; pointer-events: none; }
 header { position: relative; background: var(--grain) 0 0 / 832px 832px, var(--box); border: 0 !important; } header::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 8px; z-index: 2; opacity: .3; pointer-events: none; background: conic-gradient(var(--text) 25%, transparent 0 50%, var(--text) 0 75%, transparent 0) 0 0 / 8px 8px; }
 /* buttons: underlined words */
 button, button:hover { border: 0 !important; background: none; color: var(--text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } button:not(:disabled):hover { filter: brightness(1.25); } button:not(:disabled):active { transform: translateY(2px); } button:disabled { color: var(--text); opacity: .4; background: none; }
 :focus-visible { outline: 2px solid var(--text) !important; outline-offset: -2px; }
 /* the one to press */
-button.red, button.red:hover { padding: 0 32px 0 14px; color: var(--bg); text-decoration: none; background: var(--rs, linear-gradient(var(--text), var(--text))) 0 calc(var(--rk, 0) * 100% / 15) / 100% 1600% no-repeat; image-rendering: pixelated; filter: none !important; }
-button.red:not(:disabled):hover { animation: k-run 1.28s linear infinite; }
-@property --rk { syntax: '<integer>'; inherits: false; initial-value: 0; }
-@keyframes k-run { 0% { --rk: 0; } 6.25% { --rk: 1; } 12.5% { --rk: 2; } 18.75% { --rk: 3; } 25% { --rk: 4; } 31.25% { --rk: 5; } 37.5% { --rk: 6; } 43.75% { --rk: 7; } 50% { --rk: 8; } 56.25% { --rk: 9; } 62.5% { --rk: 10; } 68.75% { --rk: 11; } 75% { --rk: 12; } 81.25% { --rk: 13; } 87.5% { --rk: 14; } 93.75% { --rk: 15; } 100% { --rk: 0; } }
-@media (prefers-reduced-motion: reduce) { button.red:hover { animation: none !important; } }
+button.red, button.red:hover { padding: 0 32px 0 14px; color: var(--bg); text-decoration: none; background: var(--rs, linear-gradient(var(--text), var(--text))) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; filter: none !important; }
+button.red:not(:disabled):hover { filter: brightness(1.08) !important; }
 /* what's picked, in a row of choices */
 :is(.pick button, .fits button, nav button, #scenes .item > button:first-child, #sources .item > button:first-child) { text-decoration: none; color: var(--muted); }
 :is(.pick button, .fits button, nav button, #scenes .item > button:first-child, #sources .item > button:first-child):is(:hover, .on, .at, [aria-pressed=true]) { color: var(--text); }
@@ -47,7 +43,7 @@ aside, #latest { background: color-mix(in srgb, var(--panel) 62%, transparent); 
 .sound button { height: 28px; } .sound.off button { background: var(--stroke-s) 100% 100% / 24px 6px no-repeat, linear-gradient(var(--text), var(--text)) 0 100% / calc(100% - 24px) 6px no-repeat; text-decoration: none; image-rendering: pixelated; }
 #nab { height: 74px; } #record.on, #record.on:hover { background: var(--stroke-s) calc(50% + 40px) calc(50% + 16px) / 24px 6px no-repeat, linear-gradient(var(--text), var(--text)) calc(50% - 12px) calc(50% + 16px) / 80px 6px no-repeat; color: var(--text); text-decoration: none; image-rendering: pixelated; }
 #menu { background: var(--box); border: 1px solid var(--strong) !important; padding: 4px; } #menu button { text-decoration: none; height: 34px; } #menu button:not(:disabled):hover { background: var(--soft); }
-#options button { background: var(--soft); text-decoration: none; } #options button:hover { background: rgba(235,235,230,.16); } #options button.red { background: var(--rs) 0 0 / 100% 1600% no-repeat; flex: none; }
+#options button { background: var(--soft); text-decoration: none; } #options button:hover { background: rgba(235,235,230,.16); } #options button.red { background: var(--rs) 0 0 / 100% 100% no-repeat; flex: none; }
 #newest button, .clip > button:first-child, .grab, .star { text-decoration: none; } #newest img { outline: 0; } #newest button:hover img { outline: 2px solid var(--text); } .pic::after { border: 0 !important; }
 .clip.now .pic::after { border: 2px solid var(--text) !important; } .clip:hover:not(.now) .pic::after { border: 2px solid var(--muted) !important; } .chip, .star { background: rgba(20,20,20,.82) !important; } .chip.marks { background: var(--text) !important; color: var(--bg); } .star.lit svg { fill: var(--text); stroke: var(--text); }
 #name:hover, #name:focus { background: var(--bg) !important; } #name { background: none; } #bar { background: var(--box); border: 1px solid var(--strong) !important; }

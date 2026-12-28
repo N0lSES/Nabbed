@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- Nothing in the window moves by itself any more: no points and lines at the mouse, no light under it, still titles and buttons.
+
 ## 0.2.1
 
 - Fixed: the new look came out half finished: another font, no moving titles or background, and a main button you couldn't read.
