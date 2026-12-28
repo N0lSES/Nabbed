@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+A new look, the same one as Nabbit's.
+
+- Dark and black and white, with a pixel font that's easy to read, moving titles and a grainy background. Color comes from your clips.
+- New buttons, sliders, checkboxes and lists.
+- The menu over your game and its notes match.
+- Everything is where it was, and recording works the same.
+
 ## 0.1.8
 
 Recordings are a lot smoother, above all next to heavy games.
